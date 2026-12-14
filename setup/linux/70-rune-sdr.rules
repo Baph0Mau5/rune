@@ -1,0 +1,5 @@
+# Rune: SDRs for ADS-B and Sub-GHz, usable by the logged-in user without root.
+# RTL-SDR (RTL2832U dongles)
+SUBSYSTEM=="usb", ATTRS{idVendor}=="0bda", ATTRS{idProduct}=="2832|2838", TAG+="uaccess"
+# HackRF One (and a PortaPack in HackRF mode), Jawbreaker, rad1o
+SUBSYSTEM=="usb", ATTRS{idVendor}=="1d50", ATTRS{idProduct}=="6089|604b|cc15", TAG+="uaccess"

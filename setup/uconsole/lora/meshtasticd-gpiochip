@@ -1,0 +1,22 @@
+#!/bin/bash
+# Point meshtasticd at the RP1 GPIO chip before it starts (meshtasticd.service ExecStartPre).
+# On a CM5 the header GPIOs (pinctrl-rp1) are /dev/gpiochipN with N changing between boots
+# (0 on some, 15 on others). meshtasticd defaults to gpiochip0 and aborts when that is wrong.
+# Rewrites (or adds) the "gpiochip:" line under "Lora:" in the given config.yaml.
+set -euo pipefail
+conf=${1:-/etc/meshtasticd/config.yaml}
+n=""
+for d in /sys/bus/gpio/devices/gpiochip*; do
+  lbl=$(cat "/sys/class/gpio/gpiochip$(cat "$d/base" 2>/dev/null)/label" 2>/dev/null || true)
+  # The cdev's parent platform device tells us which controller it is.
+  case "$(readlink -f "$d")" in *1f000d0000.gpio*) n=${d##*gpiochip} ;; esac
+  [ "$lbl" = pinctrl-rp1 ] && n=${d##*gpiochip}
+done
+[ -n "$n" ] || { echo "meshtasticd-gpiochip: no RP1 GPIO chip found; leaving $conf alone" >&2; exit 0; }
+[ -f "$conf" ] || exit 0
+if grep -qE '^[[:space:]]+gpiochip:' "$conf"; then
+  sed -i -E "s/^([[:space:]]+)gpiochip:.*/\1gpiochip: $n/" "$conf"
+else
+  sed -i -E "s/^Lora:[[:space:]]*$/Lora:\n  gpiochip: $n/" "$conf"
+fi
+echo "meshtasticd-gpiochip: gpiochip $n"

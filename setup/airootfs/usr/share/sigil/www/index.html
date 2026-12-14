@@ -1,0 +1,274 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#07090c">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>SIGIL</title>
+<style>
+:root{
+  --bg:#0a0c0b; --panel:#111513; --panel2:#0d100f; --fg:#e7eae4; --mute:#7c837b;
+  --line:#242a26; --acc:#b9f227; --acc-dim:#6f8b1e; --ink:#0a0c0b; --bad:#e0352b; --corrupt:#c0202e; --chip:#171b18;
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);
+  font:14px/1.45 ui-monospace,"SFMono-Regular",Menlo,Consolas,monospace;
+  padding-bottom:calc(60px + env(safe-area-inset-bottom));-webkit-font-smoothing:antialiased}
+.hd1{font-family:"Helvetica Neue",Arial,system-ui,sans-serif;font-weight:800;text-transform:uppercase}
+/* top status bar */
+header{position:sticky;top:0;z-index:6;background:var(--bg);border-bottom:1px solid var(--line);
+  padding:10px 14px;display:flex;align-items:center;gap:10px}
+header .glyph{color:var(--corrupt);font-size:16px;line-height:1}
+header h1{margin:0;flex:1;font-family:"Helvetica Neue",Arial,sans-serif;font-weight:800;font-size:20px;
+  letter-spacing:.34em;text-transform:uppercase}
+header .sub{display:block;font-size:9px;letter-spacing:.22em;color:var(--mute);font-weight:400;margin-top:2px;font-family:ui-monospace,monospace}
+.dot{width:8px;height:8px;background:var(--bad)}.dot.ok{background:var(--acc)}
+main{padding:12px 14px;max-width:780px;margin:0 auto}
+section{display:none}section.on{display:block}
+/* panels with corner registration ticks */
+.card{position:relative;background:var(--panel);border:1px solid var(--line);padding:14px;margin-bottom:12px}
+.card::before,.card::after{content:"";position:absolute;width:9px;height:9px;pointer-events:none}
+.card::before{top:-1px;left:-1px;border-top:2px solid var(--acc);border-left:2px solid var(--acc)}
+.card::after{bottom:-1px;right:-1px;border-bottom:2px solid var(--line);border-right:2px solid var(--line)}
+.card h2{font-family:"Helvetica Neue",Arial,sans-serif;font-size:12px;font-weight:800;text-transform:uppercase;
+  letter-spacing:.18em;color:var(--fg);margin:0 0 12px;display:flex;align-items:center;gap:8px}
+.card h2::before{content:"";width:10px;height:2px;background:var(--acc)}
+.card h2 .idx{color:var(--corrupt)}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:1px;background:var(--line);border:1px solid var(--line)}
+.grid>.stat{background:var(--panel);padding:10px 12px}
+.stat b{display:block;font-family:"Helvetica Neue",Arial,sans-serif;font-size:26px;font-weight:800;letter-spacing:-.01em;line-height:1.05;font-variant-numeric:tabular-nums}
+.stat span{display:block;color:var(--mute);font-size:10px;text-transform:uppercase;letter-spacing:.14em;margin-top:5px;position:relative;padding-top:6px}
+.stat span::before{content:"";position:absolute;top:0;left:0;width:14px;height:2px;background:var(--acc)}
+.row{display:flex;align-items:center;gap:10px;padding:10px 0;border-top:1px solid var(--line)}.row:first-of-type{border-top:0}
+.row .grow{flex:1;min-width:0}
+.row b{font-weight:700;letter-spacing:.02em}
+.row small{color:var(--mute);display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px}
+.mono{font-family:ui-monospace,monospace;font-size:13px}
+/* stat-style list labels get the lime tick */
+.chip{background:transparent;border:1px solid var(--line);color:var(--fg);padding:2px 7px;font-size:11px;
+  text-transform:uppercase;letter-spacing:.08em;white-space:nowrap}
+.chip.lime{background:var(--acc);border-color:var(--acc);color:var(--ink);font-weight:700}
+.err{color:var(--bad)}
+button,select,input{font:inherit;color:var(--fg);background:var(--chip);border:1px solid var(--line);padding:9px 13px;
+  text-transform:uppercase;letter-spacing:.06em;font-size:12px}
+button{cursor:pointer}
+button.pri{background:var(--acc);color:var(--ink);border-color:var(--acc);font-weight:800}
+button:active{transform:translateY(1px)}
+select,input{text-transform:none;letter-spacing:0}
+.controls{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:8px}.controls input{width:92px}
+/* bottom nav = tactical tab bar */
+nav{position:fixed;bottom:0;left:0;right:0;z-index:6;display:flex;gap:1px;background:var(--line);
+  border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom)}
+nav button{flex:1;border:0;background:var(--bg);padding:13px 4px;font-size:10px;letter-spacing:.14em;
+  text-transform:uppercase;color:var(--mute)}
+nav button.on{background:var(--acc);color:var(--ink);font-weight:800}
+canvas{width:100%;height:220px;display:block;border:1px solid var(--line);background:var(--panel2)}
+#login{max-width:380px;margin:16vh auto;padding:22px;border:1px solid var(--line);background:var(--panel);position:relative}
+#login::before{content:"";position:absolute;top:-1px;left:-1px;width:12px;height:12px;border-top:2px solid var(--acc);border-left:2px solid var(--acc)}
+#login input{width:100%;margin:10px 0}
+#login h1{font-family:"Helvetica Neue",Arial,sans-serif;font-weight:800;letter-spacing:.34em;text-transform:uppercase}
+</style>
+</head>
+<body>
+<div id="login" hidden>
+  <h1>⛧ SIGIL</h1>
+  <p>The sigil is sealed. Enter the API key printed by <span class="mono">build.sh</span> to break it.</p>
+  <input id="key" type="password" autocomplete="current-password" placeholder="API key">
+  <button class="pri" onclick="saveKey()">Connect</button>
+  <p id="loginerr" class="err"></p>
+</div>
+
+<div id="app" hidden>
+<header><span id="conn" class="dot"></span><span class="glyph">⛧</span><h1>SIGIL<span class="sub">A glutton with ears grows fat</span></h1><span id="gpschip" class="chip">GPS —</span></header>
+<main>
+  <section id="live" class="on">
+    <div class="card"><h2>Overview</h2><div class="grid">
+      <div class="stat"><b id="sDevices">–</b><span>devices</span></div>
+      <div class="stat"><b id="sSources">–</b><span>sources up</span></div>
+      <div class="stat"><b id="sDisk">–</b><span>disk free</span></div>
+      <div class="stat"><b id="sUptime">–</b><span>capturing</span></div>
+    </div><p id="storageWarn" class="err" hidden>Logs are in RAM: add a partition labelled SIGIL_DATA to keep them.</p></div>
+    <div class="card"><h2>By radio type</h2><div id="phys"></div></div>
+    <div class="card" id="companionsCard" hidden><h2>Companion boards</h2><div id="companions"></div></div>
+    <div class="card"><h2>Capture sources</h2><div id="sources"></div>
+      <div class="controls" style="margin-top:8px"><button onclick="api('/api/sources/rescan',{method:'POST'}).then(r=>toast('Added: '+(r.added.join(', ')||'nothing new')))">Rescan hardware</button>
+      <button onclick="api('/api/kismet/restart',{method:'POST'})">Restart Kismet</button></div></div>
+  </section>
+
+  <section id="devices">
+    <div class="controls">
+      <select id="dPhy" onchange="loadDevices()"><option value="">All radios</option></select>
+      <select id="dSince" onchange="loadDevices()"><option value="60">1 min</option><option value="300" selected>5 min</option><option value="3600">1 h</option><option value="86400">24 h</option></select>
+      <input id="dFilter" placeholder="filter" oninput="renderDevices()" style="flex:1">
+    </div>
+    <div class="card"><div id="devlist">Loading…</div></div>
+  </section>
+
+  <section id="spectrum">
+    <div class="card"><h2>Wideband sweep</h2>
+      <div class="controls">
+        <select id="swDev"><option value="hackrf">HackRF (1–6000 MHz)</option><option value="rtl">RTL-SDR (24–1766 MHz)</option></select>
+        <input id="swLo" type="number" value="1" aria-label="start MHz"><input id="swHi" type="number" value="6000" aria-label="stop MHz">
+        <select id="swBin"><option value="100000">100 kHz</option><option value="1000000" selected>1 MHz</option><option value="5000000">5 MHz</option></select>
+      </div>
+      <div class="controls"><button class="pri" onclick="sweepStart()">Start</button><button onclick="api('/api/sweep/stop',{method:'POST'})">Stop</button></div>
+      <p id="swStatus" class="mono"></p>
+      <canvas id="spec"></canvas>
+    </div>
+  </section>
+
+  <section id="logs">
+    <div class="card"><h2>Log files</h2><div id="loglist">Loading…</div></div>
+  </section>
+
+  <section id="system">
+    <div class="card"><h2>Phone GPS</h2>
+      <p>Send this phone's position to the wardriver (needs the https:// address). A USB GPS is used automatically when plugged in.</p>
+      <div class="controls"><button id="gpsBtn" class="pri" onclick="toggleGps()">Share phone GPS</button></div>
+      <p id="gpsMsg" class="mono"></p></div>
+    <div class="card"><h2>Hardware</h2><div id="hw"></div></div>
+    <div class="card"><h2>Power</h2><div class="controls">
+      <button onclick="sys('reboot')">Reboot</button><button onclick="sys('poweroff')">Shut down</button>
+      <button onclick="localStorage.removeItem('sigilKey');location.reload()">Forget key</button></div></div>
+  </section>
+</main>
+<nav>
+  <button data-t="live" class="on">Live</button><button data-t="devices">Devices</button>
+  <button data-t="spectrum">Spectrum</button><button data-t="logs">Logs</button><button data-t="system">System</button>
+</nav>
+</div>
+
+<script>
+let KEY = ''; try { KEY = localStorage.getItem('sigilKey') || '' } catch (e) {}
+let DEVICES = [], GPS_WATCH = null, ST = null;
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fmtB = b => b == null ? '–' : b > 1e9 ? (b/1e9).toFixed(1)+' GB' : b > 1e6 ? (b/1e6).toFixed(1)+' MB' : (b/1e3).toFixed(0)+' kB';
+const fmtT = s => s == null ? '–' : s < 3600 ? Math.round(s/60)+'m' : (s/3600).toFixed(1)+'h';
+const ago = t => { const s = Date.now()/1000 - t; return s < 60 ? Math.round(s)+'s' : s < 3600 ? Math.round(s/60)+'m' : Math.round(s/3600)+'h' };
+function toast(m) { $('swStatus').textContent = m; console.log(m) }
+
+async function api(path, opt = {}) {
+  opt.headers = Object.assign({'Authorization': 'Bearer ' + KEY}, opt.headers || {});
+  if (opt.json) { opt.body = JSON.stringify(opt.json); opt.headers['Content-Type'] = 'application/json'; }
+  const r = await fetch(path, opt);
+  if (r.status === 401) { showLogin('Wrong API key'); throw new Error('unauthorized') }
+  if (!r.ok) { const t = await r.text(); toast(t); throw new Error(t) }
+  return r.json();
+}
+
+function showLogin(msg) { $('app').hidden = true; $('login').hidden = false; $('loginerr').textContent = msg || '' }
+async function saveKey() {
+  KEY = $('key').value.trim(); try { localStorage.setItem('sigilKey', KEY) } catch (e) {}
+  start();
+}
+
+document.querySelectorAll('nav button').forEach(b => b.onclick = () => {
+  document.querySelectorAll('nav button, section').forEach(e => e.classList.remove('on'));
+  b.classList.add('on'); $(b.dataset.t).classList.add('on');
+  if (b.dataset.t === 'devices') loadDevices();
+  if (b.dataset.t === 'logs') loadLogs();
+});
+
+function render(st) {
+  ST = st;
+  $('conn').classList.toggle('ok', !!st.kismet?.ok);
+  const g = st.gps;
+  $('gpschip').textContent = g && g.fix >= 2 ? `GPS ${g.fix}D ${g.lat.toFixed(4)}, ${g.lon.toFixed(4)}` : 'GPS no fix';
+  $('sDevices').textContent = st.kismet?.devices ?? '–';
+  $('sSources').textContent = `${st.sources.filter(s => s.running).length}/${st.sources.length}`;
+  $('sDisk').textContent = fmtB(st.disk?.free);
+  $('sUptime').textContent = fmtT(st.kismet?.uptime);
+  $('storageWarn').hidden = st.storage !== 'ram';
+  $('phys').innerHTML = st.phys.length ? st.phys.map(p => `<div class="row"><div class="grow">${esc(p.phy)}</div><span class="chip">${p.devices} dev</span><span class="chip">${p.packets} pkt</span></div>`).join('')
+    : `<small>${st.kismet?.ok ? 'Nothing heard yet' : 'Kismet not reachable: ' + esc(st.kismet?.error)}</small>`;
+  $('sources').innerHTML = st.sources.map(s => `<div class="row"><div class="grow"><b>${esc(s.name)}</b>
+      <small>${esc(s.type)} · ${esc(s.iface)} · ${s.hopping ? 'hopping' : 'ch ' + esc(s.channel)} · ${s.packets ?? 0} pkt</small>
+      ${s.error ? `<small class="err">${esc(s.error)}</small>` : ''}</div>
+      <button onclick="api('/api/sources/${s.uuid}/${s.running ? 'close' : 'open'}',{method:'POST'})">${s.running ? 'Stop' : 'Start'}</button></div>`).join('')
+    || '<small>No capture hardware detected. Plug in adapters and tap Rescan.</small>';
+  const comp = st.companions;
+  $('companionsCard').hidden = !(comp && (comp.devices.length || comp.total));
+  if (comp && !$('companionsCard').hidden) {
+    $('companions').innerHTML = (comp.devices.length ? comp.devices.map(c => `<div class="row"><div class="grow">
+        <b>${esc(c.name || c.hardware || c.chip || c.kind)}</b> <small>${esc(c.kind)}${c.band ? ' · ' + esc(c.band) : ''}${c.gps ? ' · GPS' : ''}</small>
+        <small>${esc((c.transport || '').replace(/^.*\//, ''))}${c.firmware ? ' · ' + esc(c.firmware) : ''} · ${c.wifi || 0} wifi / ${c.ble || 0} ble</small>
+        ${c.error ? `<small class="err">${esc(c.error)}</small>` : c.last ? `<small>${esc(c.last)}</small>` : ''}</div>
+        <span class="chip" style="color:${c.connected ? 'var(--acc)' : 'var(--bad)'}">${c.connected ? 'on' : 'off'}</span></div>`).join('')
+      : '<small>Scanning for boards…</small>')
+      + `<small style="display:block;margin-top:8px;color:var(--mute)">${comp.total} detections${comp.fix ? ` · GPS ${comp.fix.fix}D (${comp.fix.age}s old)` : ''}${comp.csv ? ' · esp/' + esc(comp.csv) : ''}</small>`;
+  }
+  const phySel = $('dPhy'), have = new Set([...phySel.options].map(o => o.value));
+  st.phys.forEach(p => { if (!have.has(p.phy)) phySel.add(new Option(p.phy, p.phy)) });
+  const sw = st.sweep;
+  if (sw.running || sw.error) $('swStatus').textContent = sw.running ? `Sweeping ${sw.params.lo_mhz}–${sw.params.hi_mhz} MHz → ${sw.file} (${fmtB(sw.bytes)})` : sw.error;
+  $('hw').innerHTML = st.wifi_hw.map(w => `<div class="row"><div class="grow">${esc(w.iface)} <small>${esc(w.driver)} · ${w.usb ? 'USB' : 'internal'}</small></div>${w.iface === st.control_iface ? '<span class="chip">control AP</span>' : '<span class="chip">capture</span>'}</div>`).join('') || '<small>No Wi-Fi radios</small>';
+}
+
+async function loadDevices() {
+  const q = new URLSearchParams({since: $('dSince').value}); if ($('dPhy').value) q.set('phy', $('dPhy').value);
+  try { DEVICES = await api('/api/devices?' + q); renderDevices() } catch (e) { $('devlist').textContent = String(e.message) }
+}
+function renderDevices() {
+  const f = $('dFilter').value.toLowerCase();
+  const rows = DEVICES.filter(d => !f || [d.mac, d.name, d.manuf, d.type].join(' ').toLowerCase().includes(f));
+  $('devlist').innerHTML = rows.slice(0, 300).map(d => `<div class="row"><div class="grow"><b>${esc(d.name || d.mac)}</b>
+    <small class="mono">${esc(d.mac)} · ${esc(d.manuf)}</small><small>${esc(d.phy)} · ${esc(d.type)}${d.channel ? ' · ch ' + esc(d.channel) : ''} · ${ago(d.last)} ago</small></div>
+    <span class="chip">${d.signal ? d.signal + ' dBm' : '—'}</span></div>`).join('') || '<small>No devices in this window</small>';
+}
+
+async function loadLogs() {
+  const files = await api('/api/logs');
+  $('loglist').innerHTML = files.map(f => `<div class="row"><div class="grow mono">${esc(f.path)}<small>${fmtB(f.size)} · ${new Date(f.mtime*1000).toLocaleString()}</small></div>
+    ${f.path.endsWith('.kismet') ? `<button onclick="wigle('${esc(f.path)}')">WiGLE</button>` : ''}
+    <a href="/api/logs/${encodeURI(f.path)}?key=${encodeURIComponent(KEY)}"><button>⇩</button></a></div>`).join('') || '<small>No logs yet</small>';
+}
+async function wigle(path) { const r = await api('/api/export/wigle', {method: 'POST', json: {path}}); alertish(r.rc === 0 ? 'Exported ' + r.file : r.out); loadLogs() }
+function alertish(m) { $('loglist').insertAdjacentHTML('afterbegin', `<p class="mono">${esc(m)}</p>`) }
+
+async function sweepStart() {
+  await api('/api/sweep/start', {method: 'POST', json: {device: $('swDev').value, lo_mhz: +$('swLo').value, hi_mhz: +$('swHi').value, bin_hz: +$('swBin').value}});
+}
+async function drawSpectrum() {
+  if (!$('spectrum').classList.contains('on') || !ST?.sweep?.file) return;
+  const d = await api('/api/sweep/latest?points=600'); const c = $('spec');
+  const dpr = devicePixelRatio || 1, W = c.clientWidth * dpr, H = c.clientHeight * dpr; c.width = W; c.height = H;
+  const x = c.getContext('2d'), cs = getComputedStyle(document.documentElement);
+  x.clearRect(0, 0, W, H); if (!d.freqs.length) return;
+  const lo = Math.min(...d.power), hi = Math.max(...d.power), pad = 18 * dpr;
+  x.strokeStyle = cs.getPropertyValue('--acc'); x.lineWidth = 1.5 * dpr; x.beginPath();
+  d.power.forEach((p, i) => { const px = i / (d.power.length - 1) * W, py = H - pad - (p - lo) / (hi - lo || 1) * (H - 2 * pad); i ? x.lineTo(px, py) : x.moveTo(px, py) });
+  x.stroke(); x.fillStyle = cs.getPropertyValue('--mute'); x.font = `${11 * dpr}px system-ui`;
+  x.fillText(`${d.freqs[0]} MHz`, 2, H - 4); const r = `${d.freqs.at(-1)} MHz`; x.fillText(r, W - x.measureText(r).width - 2, H - 4);
+  x.fillText(`${hi.toFixed(0)} dB`, 2, 12 * dpr); x.fillText(`${lo.toFixed(0)} dB`, 2, H - pad);
+}
+
+function toggleGps() {
+  if (GPS_WATCH !== null) { navigator.geolocation.clearWatch(GPS_WATCH); GPS_WATCH = null; $('gpsBtn').textContent = 'Share phone GPS'; $('gpsMsg').textContent = 'Stopped'; return }
+  if (!window.isSecureContext) { $('gpsMsg').textContent = 'Open https://' + location.hostname + ' (accept the certificate) to share GPS.'; return }
+  GPS_WATCH = navigator.geolocation.watchPosition(p => {
+    api('/api/gps', {method: 'POST', json: {lat: p.coords.latitude, lon: p.coords.longitude, alt: p.coords.altitude, speed: p.coords.speed}})
+      .then(() => $('gpsMsg').textContent = `Sent ${p.coords.latitude.toFixed(5)}, ${p.coords.longitude.toFixed(5)} ±${Math.round(p.coords.accuracy)} m`).catch(() => {});
+  }, e => $('gpsMsg').textContent = 'GPS error: ' + e.message, {enableHighAccuracy: true, maximumAge: 1000});
+  $('gpsBtn').textContent = 'Stop sharing';
+}
+
+function sys(a) { if (confirm(a === 'reboot' ? 'Reboot the wardriver?' : 'Shut down the wardriver?')) api('/api/system/' + a, {method: 'POST'}) }
+
+function connectWs() {
+  const ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/api/ws?key=${encodeURIComponent(KEY)}`);
+  ws.onmessage = e => render(JSON.parse(e.data));
+  ws.onclose = () => { $('conn').classList.remove('ok'); setTimeout(connectWs, 3000) };
+}
+
+async function start() {
+  try { render(await api('/api/status')) } catch (e) { if (e.message === 'unauthorized') return }
+  $('login').hidden = true; $('app').hidden = false;
+  connectWs(); setInterval(drawSpectrum, 3000);
+}
+KEY ? start() : showLogin();
+</script>
+</body>
+</html>

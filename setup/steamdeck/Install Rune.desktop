@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Install Rune
+Comment=Install Rune on this Steam Deck and add it to the Steam library (Gaming Mode)
+Icon=system-software-install
+Exec=konsole --hold -e bash -c "bash \\"\\${1%%/*}/install-steamdeck.sh\\"" rune %k
+Terminal=false

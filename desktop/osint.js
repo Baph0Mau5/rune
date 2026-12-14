@@ -1,0 +1,261 @@
+// SIGINT (main process): everything past wardrives logged, read once and handed to the SIGINT map as
+// compact columns (typed arrays), so the page can draw a few hundred thousand points itself.
+//
+// Sources, in order:
+//   the master log: <master-log>/master.csv and its pending-upload/*.csv (rows still waiting for a
+//     service: real sightings all the same). WiGLE CSV: Wi-Fi and Bluetooth.
+//   Rune's own drive logs not yet merged: Documents/Rune/drives/*.csv (WiGLE CSV, Biscuits / this PC).
+//   Sub-GHz: Documents/Rune/subghz/*.csv (Rune) and subghz/flipper/<flipper>/*.csv (pulled off Flippers).
+//   Routes: Documents/Rune/tracks/*.csv, plus routes rebuilt from the log rows' own positions in time order.
+//   LoRa: nodes with a position in LoRa Tunnel's status file (data_dir/rune-status.json), where it runs.
+//   ADS-B: <master-log>/adsb.csv (desktop/adsb.js writes every row there and to a session file in
+//     Documents/Rune/adsb/); the session files only when no master log is found, so no row counts twice.
+// Master log location: $RUNE_MASTER_LOG (a folder), else the first of ~/Work/sigil/master-log,
+// ~/Documents/Rune/master-log and the SIGIL drive's Sigil/master-log that has a master.csv.
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+
+const KIND = { wifi: 0, ble: 1, subghz: 2, lora: 3, adsb: 4 };
+const ROUTE_GAP_MS = 5 * 60 * 1000;   // a new route after this long without a row
+const ROUTE_JUMP_M = 3000;            // ... or a jump this far (two boards' GPS disagreeing, a new drive)
+const ROUTE_STEP_M = 25;              // keep a route point at most every 25 m
+
+function masterDirs(documents) {
+  const user = os.userInfo().username;
+  return [process.env.RUNE_MASTER_LOG, path.join(os.homedir(), 'Work', 'sigil', 'master-log'), path.join(documents, 'Rune', 'master-log'),
+    `/run/media/${user}/SIGIL/Sigil/master-log`].filter(Boolean);
+}
+const findMaster = (documents) => masterDirs(documents).find((d) => { try { return fs.statSync(path.join(d, 'master.csv')).isFile(); } catch { return false; } }) || null;
+
+// One CSV line into fields (quotes and "" inside them).
+function splitCsv(line) {
+  const out = []; let cur = '', q = false;
+  for (let i = 0; i < line.length; i++) {
+    const c = line[i];
+    if (q) { if (c === '"') { if (line[i + 1] === '"') { cur += '"'; i++; } else q = false; } else cur += c; }
+    else if (c === '"') q = true;
+    else if (c === ',') { out.push(cur); cur = ''; }
+    else cur += c;
+  }
+  out.push(cur);
+  return out;
+}
+const utcMs = (s) => { const t = Date.parse(String(s).trim().replace(' ', 'T') + 'Z'); return Number.isFinite(t) ? t : 0; };
+const localMs = (s) => { const t = Date.parse(String(s).trim().replace(' ', 'T')); return Number.isFinite(t) ? t : 0; };
+const okPos = (lat, lon) => Number.isFinite(lat) && Number.isFinite(lon) && Math.abs(lat) <= 90 && Math.abs(lon) <= 180 && !(lat === 0 && lon === 0);
+function metres(a, b) {
+  const k = Math.PI / 180, x = (b[1] - a[1]) * k * Math.cos(((a[0] + b[0]) / 2) * k), y = (b[0] - a[0]) * k;
+  return Math.sqrt(x * x + y * y) * 6371000;
+}
+
+class Cols {
+  constructor() { this.kind = []; this.lat = []; this.lon = []; this.t = []; this.rssi = []; this.src = []; this.id = []; this.name = []; this.extra = []; }
+  push(kind, lat, lon, t, rssi, src, id, name, extra) {
+    this.kind.push(kind); this.lat.push(lat); this.lon.push(lon); this.t.push(t); this.rssi.push(rssi); this.src.push(src);
+    this.id.push(id); this.name.push(name); this.extra.push(extra);
+  }
+}
+
+const readText = (f) => fs.readFileSync(f).toString('utf8'); // bad bytes in SSIDs become U+FFFD
+const csvFiles = (dir) => { try { return fs.readdirSync(dir).filter((n) => n.endsWith('.csv')).sort().map((n) => path.join(dir, n)); } catch { return []; } };
+
+// WiGLE CSV (master log, pending-upload, Rune's drive logs). Returns rows read; adds the route it implies.
+function readWigle(file, srcIdx, cols, routes, timed) {
+  const lines = readText(file).split(/\r?\n/);
+  let hdr = -1;
+  for (let i = 0; i < Math.min(lines.length, 3); i++) if (lines[i].startsWith('MAC,')) { hdr = i; break; }
+  if (hdr < 0) return 0;
+  const h = splitCsv(lines[hdr]); const at = (n) => h.indexOf(n);
+  const iMac = at('MAC'), iSsid = at('SSID'), iAuth = at('AuthMode'), iT = at('FirstSeen'), iCh = at('Channel'), iRssi = at('RSSI'),
+    iLat = at('CurrentLatitude'), iLon = at('CurrentLongitude'), iType = at('Type');
+  let n = 0; const trail = [];
+  for (let i = hdr + 1; i < lines.length; i++) {
+    const l = lines[i];
+    if (!l) continue;
+    const f = splitCsv(l);
+    const lat = Number(f[iLat]), lon = Number(f[iLon]);
+    if (!okPos(lat, lon)) continue;
+    const type = String(f[iType] || '').toUpperCase();
+    const ble = type === 'BLE' || type === 'BT';
+    const t = utcMs(f[iT]);
+    cols.push(ble ? KIND.ble : KIND.wifi, lat, lon, t, Number(f[iRssi]) || 0, srcIdx, String(f[iMac] || '').toUpperCase(), f[iSsid] || '',
+      ble ? `${type}` : `${f[iAuth] || ''} ch${f[iCh] || ''}`);
+    if (t) trail.push([t, lat, lon]);
+    n++;
+  }
+  addRoutes(trail, routes, timed);
+  return n;
+}
+
+// Rows in time order to route lines: split on gaps and jumps, thinned to one point per ROUTE_STEP_M.
+// timed (optional) gets the same lines with times kept, thinned to TIMED_STEP_M, as flat
+// Float64Arrays of lat, lon, t: the street coverage (streets.js) needs to know when a street was driven.
+const TIMED_STEP_M = 8;
+function addRoutes(trail, routes, timed) {
+  trail.sort((a, b) => a[0] - b[0]);
+  let cur = [], tcur = [], lastT = 0;
+  const close = () => {
+    if (cur.length > 1) routes.push(cur);
+    if (timed && tcur.length > 5) timed.push(Float64Array.from(tcur));
+    cur = []; tcur = [];
+  };
+  for (const [t, lat, lon] of trail) {
+    const p = [lat, lon];
+    const prev = cur[cur.length - 1];
+    if (prev && (t - lastT > ROUTE_GAP_MS || metres(prev, p) > ROUTE_JUMP_M)) close();
+    if (!cur.length || metres(cur[cur.length - 1], p) >= ROUTE_STEP_M) cur.push(p);
+    if (timed && (!tcur.length || metres([tcur[tcur.length - 3], tcur[tcur.length - 2]], p) >= TIMED_STEP_M)) tcur.push(lat, lon, t);
+    lastT = t;
+  }
+  close();
+}
+
+// Sub-GHz CSVs: Rune's (time_utc ... source) and the Flipper's own (time_local ... radio[, time_utc]).
+function readSubGhz(file, srcIdx, cols) {
+  const lines = readText(file).split(/\r?\n/);
+  if (!lines[0]) return 0;
+  const h = splitCsv(lines[0]); const at = (n) => h.indexOf(n);
+  const iU = at('time_utc'), iL = at('time_local'), iLat = at('lat'), iLon = at('lon'), iKind = at('kind'), iProto = at('protocol'),
+    iId = at('id'), iMhz = at('mhz'), iMod = at('mod'), iRssi = at('rssi'), iInfo = at('info');
+  if (iLat < 0 || iLon < 0) return 0;
+  let n = 0;
+  for (let i = 1; i < lines.length; i++) {
+    if (!lines[i]) continue;
+    const f = splitCsv(lines[i]);
+    const lat = Number(f[iLat]), lon = Number(f[iLon]);
+    if (!okPos(lat, lon)) continue;
+    const t = (iU >= 0 && f[iU] ? utcMs(f[iU]) : 0) || (iL >= 0 ? localMs(f[iL]) : 0);
+    const kind = f[iKind] || '';
+    cols.push(KIND.subghz, lat, lon, t, Number(f[iRssi]) || 0, srcIdx, f[iId] || '', [kind, f[iProto]].filter(Boolean).join(' '),
+      `${f[iMhz] || ''} MHz ${f[iMod] || ''}${f[iInfo] ? ` · ${f[iInfo]}` : ''}`);
+    n++;
+  }
+  return n;
+}
+
+// LoRa sightings from boards (app/src/lora/boards.ts): the node's own position when it reported one,
+// else where we were when we heard it. The header line can repeat mid-file (one per Rune session).
+function readLoraCsv(file, srcIdx, cols) {
+  const lines = readText(file).split(/\r?\n/);
+  if (!lines[0]) return 0;
+  const h = splitCsv(lines[0]); const at = (n) => h.indexOf(n);
+  const iU = at('time_utc'), iNet = at('net'), iId = at('id'), iName = at('name'), iNLat = at('node_lat'), iNLon = at('node_lon'),
+    iHLat = at('heard_lat'), iHLon = at('heard_lon'), iRssi = at('rssi'), iHops = at('hops'), iPreset = at('preset');
+  if (iNLat < 0 || iHLat < 0) return 0;
+  const NET = { mt: 'Meshtastic', mc: 'MeshCore', lw: 'LoRaWAN' };
+  let n = 0;
+  for (let i = 1; i < lines.length; i++) {
+    if (!lines[i] || lines[i].startsWith('time_utc,')) continue;
+    const f = splitCsv(lines[i]);
+    let lat = Number(f[iNLat]), lon = Number(f[iNLon]), own = true;
+    if (!f[iNLat] || !okPos(lat, lon)) { lat = Number(f[iHLat]); lon = Number(f[iHLon]); own = false; }
+    if (!f[iHLat] && !own) continue;
+    if (!okPos(lat, lon)) continue;
+    cols.push(KIND.lora, lat, lon, utcMs(f[iU]) || 0, Number(f[iRssi]) || 0, srcIdx, f[iId] || '', f[iName] || f[iId] || '',
+      `${NET[f[iNet]] || f[iNet] || ''} ${f[iPreset] || ''} · ${f[iHops] || 0} hops${own ? '' : ' · heard here (no position)'}`);
+    n++;
+  }
+  return n;
+}
+
+// ADS-B log rows (desktop/adsb.js): one per aircraft position, every 30 s or 300 m.
+function readAdsb(file, srcIdx, cols) {
+  const lines = readText(file).split(/\r?\n/);
+  if (!lines[0]) return 0;
+  const h = splitCsv(lines[0]); const at = (n) => h.indexOf(n);
+  const iT = at('time_utc'), iHex = at('hex'), iF = at('flight'), iR = at('registration'), iTy = at('type'), iD = at('type_desc'),
+    iLat = at('lat'), iLon = at('lon'), iAlt = at('alt_baro_ft'), iGs = at('gs_kt'), iRssi = at('rssi_dbfs');
+  let n = 0;
+  for (let i = 1; i < lines.length; i++) {
+    if (!lines[i]) continue;
+    const f = splitCsv(lines[i]);
+    const lat = Number(f[iLat]), lon = Number(f[iLon]);
+    if (!okPos(lat, lon)) continue;
+    const alt = f[iAlt] === 'ground' ? 'on the ground' : f[iAlt] ? `${f[iAlt]} ft` : '';
+    cols.push(KIND.adsb, lat, lon, utcMs(f[iT]), Math.round(Number(f[iRssi]) || 0), srcIdx, String(f[iHex] || '').toUpperCase(),
+      [f[iF], f[iR]].filter(Boolean).join(' · '), [f[iTy], f[iD], alt, f[iGs] ? `${f[iGs]} kt` : ''].filter(Boolean).join(' · '));
+    n++;
+  }
+  return n;
+}
+
+function readTrack(file, routes, timed) {
+  const trail = [];
+  for (const l of readText(file).split(/\r?\n/).slice(1)) {
+    if (!l) continue;
+    const f = splitCsv(l); const lat = Number(f[1]), lon = Number(f[2]);
+    if (okPos(lat, lon)) trail.push([utcMs(f[0]), lat, lon]);
+  }
+  addRoutes(trail, routes, timed);
+  return trail.length;
+}
+
+// LoRa Tunnel status nodes with a position (Meshtastic/MeshCore nodes heard by this computer's radio).
+function readLora(srcIdx, cols) {
+  let dir = path.join(os.homedir(), 'LoRaTunnel');
+  try {
+    const cfg = JSON.parse(fs.readFileSync(process.env.LORA_TUNNEL_CONFIG || path.join(os.homedir(), '.config', 'lora-tunnel', 'config.json'), 'utf8'));
+    if (typeof cfg.data_dir === 'string' && cfg.data_dir.startsWith('/')) dir = cfg.data_dir;
+  } catch { /* defaults */ }
+  let st;
+  try { st = JSON.parse(fs.readFileSync(path.join(dir, 'rune-status.json'), 'utf8')); } catch { return { n: 0, file: null }; }
+  let n = 0;
+  for (const nd of Array.isArray(st.nodes) ? st.nodes : []) {
+    const p = nd.position || {}; const lat = Number(p.latitude ?? (nd.best_fix || [])[0]), lon = Number(p.longitude ?? (nd.best_fix || [])[1]);
+    if (!okPos(lat, lon)) continue;
+    cols.push(KIND.lora, lat, lon, Number(nd.last_heard ? nd.last_heard * 1000 : 0) || 0, Number(nd.rssi) || 0, srcIdx,
+      String(nd.id ?? nd.node_id ?? ''), String(nd.long_name ?? nd.name ?? nd.short_name ?? ''), String(nd.protocol ?? nd.profile ?? ''));
+    n++;
+  }
+  return { n, file: path.join(dir, 'rune-status.json') };
+}
+
+let cache = null; // { key, data, timed }
+
+function load(documents) {
+  const master = findMaster(documents);
+  const runeDir = path.join(documents, 'Rune');
+  const files = {
+    master: master ? [path.join(master, 'master.csv'), ...csvFiles(path.join(master, 'pending-upload'))] : [],
+    drives: csvFiles(path.join(runeDir, 'drives')),
+    subghz: [...csvFiles(path.join(runeDir, 'subghz')), ...(() => { try { return fs.readdirSync(path.join(runeDir, 'subghz', 'flipper')).flatMap((d) => csvFiles(path.join(runeDir, 'subghz', 'flipper', d))); } catch { return []; } })()],
+    tracks: csvFiles(path.join(runeDir, 'tracks')),
+    lora: csvFiles(path.join(runeDir, 'lora')),
+    adsb: master && fs.existsSync(path.join(master, 'adsb.csv')) ? [path.join(master, 'adsb.csv')] : master ? [] : csvFiles(path.join(runeDir, 'adsb')),
+  };
+  const all = [...files.master, ...files.drives, ...files.subghz, ...files.tracks, ...files.adsb, ...files.lora];
+  const key = all.map((f) => { try { const s = fs.statSync(f); return `${f}:${s.size}:${s.mtimeMs}`; } catch { return f; } }).join('|');
+  if (cache && cache.key === key) return cache.data;
+
+  const cols = new Cols(), routes = [], sources = [], timed = [];
+  const src = (label, file) => { sources.push({ label, file, rows: 0 }); return sources.length - 1; };
+  for (const f of files.master) { const i = src(path.basename(f) === 'master.csv' ? 'master log' : `master log (pending upload) ${path.basename(f)}`, f); sources[i].rows = readWigle(f, i, cols, routes, timed); }
+  for (const f of files.drives) { const i = src(`Rune drive ${path.basename(f)}`, f); sources[i].rows = readWigle(f, i, cols, routes, timed); }
+  for (const f of files.subghz) { const i = src(`Sub-GHz ${path.relative(path.join(runeDir, 'subghz'), f)}`, f); sources[i].rows = readSubGhz(f, i, cols); }
+  for (const f of files.adsb) { const i = src(`ADS-B ${path.basename(f)}`, f); sources[i].rows = readAdsb(f, i, cols); }
+  for (const f of files.tracks) { const i = src(`track ${path.basename(f)}`, f); sources[i].rows = readTrack(f, routes, timed); }
+  for (const f of files.lora) { const i = src(`LoRa ${path.basename(f)}`, f); sources[i].rows = readLoraCsv(f, i, cols); }
+  const li = src('LoRa nodes (LoRa Tunnel)', null);
+  const lr = readLora(li, cols); sources[li].rows = lr.n; sources[li].file = lr.file;
+
+  const data = {
+    master, loadedAt: Date.now(), sources, routes,
+    kind: Uint8Array.from(cols.kind), lat: Float64Array.from(cols.lat), lon: Float64Array.from(cols.lon), t: Float64Array.from(cols.t),
+    rssi: Int16Array.from(cols.rssi), src: Uint16Array.from(cols.src), id: cols.id, name: cols.name, extra: cols.extra,
+  };
+  cache = { key, data, timed };
+  return data;
+}
+
+/** Every driven path with times (for street coverage): flat Float64Arrays of lat, lon, t. Not sent to the page. */
+function trails(documents) { load(documents); return cache.timed; }
+
+function setup({ ipcMain, allowed, documents }) {
+  ipcMain.handle('osint-load', (e) => {
+    if (!allowed(e)) throw new Error('not allowed');
+    return load(documents);
+  });
+}
+
+module.exports = { setup, load, trails, KIND };

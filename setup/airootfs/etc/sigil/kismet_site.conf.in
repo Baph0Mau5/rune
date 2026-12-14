@@ -1,0 +1,17 @@
+# Rendered into /etc/kismet/kismet_site.conf by /usr/lib/sigil/kismet-prep at every start.
+server_name=sigil
+server_description=SIGIL headless wardriver
+
+log_prefix=@DATA_DIR@/kismet/
+log_types=@LOG_TYPES@
+log_title=sigil
+
+httpd_bind_address=@KISMET_BIND@
+httpd_port=2501
+
+# Position sources: a USB/serial GPS via gpsd, and the phone (pushed through sigil-api).
+gps=gpsd:host=localhost,port=2947,name=usbgps,reconnect=true
+gps=web:name=phone
+
+channel_hop=true
+channel_hop_speed=5/sec

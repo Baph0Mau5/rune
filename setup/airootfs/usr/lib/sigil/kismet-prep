@@ -1,0 +1,66 @@
+#!/bin/bash
+# Discover capture hardware and render /etc/kismet/kismet_site.conf.
+#   kismet-prep            write the full site config
+#   kismet-prep --sources  just print the source definitions (used by sigil-api rescan)
+set -euo pipefail
+. /usr/lib/sigil/common.sh
+
+sources() {
+  local ctl i h n k role
+  ctl=$(control_iface 2>/dev/null || true)
+
+  if [ "${CAPTURE_WIFI:-yes}" = yes ]; then
+    # The Wi-Fi card carrying the default route is this machine's network link: never capture on it.
+    uplink=$(awk '$2 == "00000000" { print $1; exit }' /proc/net/route 2>/dev/null || true)
+    for i in $(wifi_ifaces); do
+      [ "$i" = "$ctl" ] && continue
+      [ "$i" = "$uplink" ] && continue
+      case "$i" in *mon) continue ;; esac   # Kismet's own monitor vifs
+      # CAPTURE_WIFI_IFACES: all (default) | usb (USB adapters only) | a space/comma list of names
+      case "${CAPTURE_WIFI_IFACES:-all}" in
+        all) ;;
+        usb) is_usb_iface "$i" || continue ;;
+        *) [[ " ${CAPTURE_WIFI_IFACES//,/ } " == *" $i "* ]] || continue ;;
+      esac
+      echo "$i:name=wifi-$i"
+    done
+  fi
+
+  if [ "${CAPTURE_BLUETOOTH:-yes}" = yes ]; then
+    for h in /sys/class/bluetooth/hci*; do
+      [ -e "$h" ] || continue
+      h=$(basename "$h"); case "$h" in *:*) continue ;; esac
+      echo "$h:type=linuxbluetooth,name=bt-$h"
+    done
+  fi
+
+  # RTL-SDR dongles (RTL2832U/RTL2838), assigned roles by index.
+  n=$(lsusb 2>/dev/null | grep -ciE 'ID 0bda:(2832|2838)' || true)
+  read -ra roles <<< "${RTL_ROLES:-rtl433}"
+  for ((k = 0; k < n; k++)); do
+    role=${roles[k]:-rtl433}
+    case "$role" in
+      rtl433) echo "rtl433-$k:name=ism-$k" ;;
+      adsb)   echo "rtladsb-$k:name=adsb-$k" ;;
+      amr)    echo "rtlamr-$k:name=amr-$k" ;;
+      *) ;;  # sweep / none: leave the dongle free
+    esac
+  done
+
+  if [ -n "${EXTRA_SOURCES:-}" ]; then
+    tr ';' '\n' <<< "$EXTRA_SOURCES" | sed '/^[[:space:]]*$/d'
+  fi
+}
+
+if [ "${1:-}" = --sources ]; then sources; exit 0; fi
+
+mkdir -p "$DATA_DIR/kismet"
+{
+  sed -e "s|@DATA_DIR@|$DATA_DIR|g" -e "s|@LOG_TYPES@|${KISMET_LOG_TYPES:-kismet}|g" \
+    -e "s|@KISMET_BIND@|${KISMET_BIND:-0.0.0.0}|g" \
+    /etc/sigil/kismet_site.conf.in
+  echo
+  echo "# --- auto-detected sources ($(date -Is)) ---"
+  sources | sed 's/^/source=/'
+} > /etc/kismet/kismet_site.conf
+grep '^source=' /etc/kismet/kismet_site.conf || echo "kismet-prep: no capture hardware detected yet" >&2

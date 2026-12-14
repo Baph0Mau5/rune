@@ -1,0 +1,6 @@
+# Rune / Sigil: ESP32 boards, Rune Link dongles and common USB-serial bridges, for the logged-in user.
+SUBSYSTEM=="tty", ATTRS{idVendor}=="303a", TAG+="uaccess"
+# Silicon Labs CP210x, WCH CH340/CH9102, FTDI
+SUBSYSTEM=="tty", ATTRS{idVendor}=="10c4", ATTRS{idProduct}=="ea60", TAG+="uaccess"
+SUBSYSTEM=="tty", ATTRS{idVendor}=="1a86", ATTRS{idProduct}=="7523|55d4|55d3", TAG+="uaccess"
+SUBSYSTEM=="tty", ATTRS{idVendor}=="0403", TAG+="uaccess"

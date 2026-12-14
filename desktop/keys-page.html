@@ -1,0 +1,67 @@
+<!DOCTYPE html><html><head><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'><title>Rune: API keys</title><style>
+body{margin:0;background:#07080b;color:#e8ffe0;font:16px ui-monospace,Menlo,monospace;min-height:100vh}
+body:before{content:'';position:fixed;inset:0;z-index:-2;background:#07080b url(/bg.jpg) center top/cover no-repeat}
+body:after{content:'';position:fixed;inset:0;z-index:-1;background:linear-gradient(rgba(7,8,11,.1),rgba(7,8,11,.45) 50%,rgba(7,8,11,.7))}
+[hidden]{display:none!important}
+header{background:#92fb00;color:#000;padding:10px 14px;font-weight:700;letter-spacing:2px}
+main{padding:16px;display:flex;flex-direction:column;gap:14px}
+h1{font-size:20px;margin:0}.sub,h1{text-shadow:0 1px 4px #000,0 0 2px #000}.sub{color:#9aa}
+.card{border:1px solid rgba(146,251,0,.35);border-left:4px solid #555;background:rgba(7,8,11,.8);padding:12px;display:flex;flex-direction:column;gap:8px}
+.card.set{border-left-color:#92fb00}
+.head{display:flex;justify-content:space-between;gap:8px;align-items:center;font-weight:700}
+.tag{font-size:11px;letter-spacing:1px;padding:2px 6px;border:1px solid #555;color:#9aa;white-space:nowrap}.set .tag{border-color:#92fb00;color:#92fb00}
+label{font-size:11px;letter-spacing:1px;color:#9aa;display:flex;flex-direction:column;gap:3px}
+input{font:15px ui-monospace,monospace;background:rgba(14,17,24,.92);color:#e8ffe0;border:1px solid #333;padding:10px;border-radius:0;width:100%;box-sizing:border-box}
+input:focus{outline:none;border-color:#92fb00}
+button{display:block;width:100%;text-align:center;font:700 17px ui-monospace,monospace;padding:16px;border:2px solid #92fb00;background:#92fb00;color:#000;border-radius:0}
+button:disabled{opacity:.5}
+#msg{min-height:22px}.ok{color:#92fb00}.bad{color:#ff246e}
+#done h1{color:#92fb00}
+.steps{border:1px solid rgba(146,251,0,.35);background:rgba(7,8,11,.8);padding:12px 12px 12px 34px;margin:0;display:flex;flex-direction:column;gap:8px;font-size:14px;line-height:1.4}
+.steps li::marker{color:#92fb00;font-weight:700}.steps b{color:#92fb00}
+.where{font-size:13px;color:#9aa;line-height:1.35}
+</style></head><body><header>RUNE / API KEYS</header>
+<main id=form><h1>Add API keys</h1><div class=sub>Rune uses these keys to upload your logs to each service. Step by step:</div>
+<ol class=steps>
+<li><b>Get your keys first.</b> This Wi-Fi has no internet, so before joining it, open each service's website, sign in, and copy its key into a note or your password manager. Where each one is: under its name below.</li>
+<li><b>Join Rune's Wi-Fi</b> with the first code on Rune's screen, then <b>open this page</b> with the second. If your phone says "No internet", stay on this network anyway.</li>
+<li><b>Paste each key</b> into its box. Only fill in the services you use; empty boxes are left as they are, and a box marked "saved" keeps its key unless you paste a new one.</li>
+<li><b>Press Save to Rune.</b> Rune stores the keys in its keyring, closes this Wi-Fi, and your phone goes back to its usual network.</li>
+<li><b>Check them in Rune:</b> Settings &gt; API Keys, press Test on each service.</li>
+</ol>
+<div id=list class=sub>Asking Rune for its services...</div>
+<button id=save>SAVE TO RUNE</button><div id=msg></div></main>
+<main id=done hidden><h1>Saved</h1><div class=sub id=saved></div><div class=sub>Rune has closed this hotspot. Your phone goes back to its usual Wi-Fi by itself. You can close this page.</div></main>
+<script>
+var $=function(i){return document.getElementById(i)},K=(location.search.match(/[?&]k=([a-z0-9]+)/)||[])[1]||'',L={key:'API key',name:'API name',token:'API token'};
+var W={wigle:'wigle.net > sign in > your Account page: the "API Name" and the "API Token".',
+wdgwars:'wdgwars.pl > sign in > your profile page: make a key just for Rune, so it can be revoked on its own.',
+wardrift:'wardrift.net > sign in > account settings: the key that starts with wdk_.',
+dronemapper:'From DroneMapper by Ekomsaviour: its API key. Set its upload URL in Rune, Settings > API Keys.',
+github:'Optional: updates work without it. A token only lifts GitHub\'s hourly limit on update checks: github.com > Settings > Developer settings > Personal access tokens > Fine-grained tokens, public repositories, read-only.'};
+function say(t,ok){var m=$('msg');m.textContent=t;m.className=ok?'ok':'bad'}
+function el(tag,cls,text){var e=document.createElement(tag);if(cls)e.className=cls;if(text!=null)e.textContent=text;return e}
+fetch('/info').then(function(r){return r.json()}).then(function(j){
+  var box=$('list');box.textContent='';box.className='';
+  if(!j.slots||!j.slots.length){box.className='sub';box.textContent='Rune did not send its services. Close this page and press Add API keys in Rune again.';return}
+  j.slots.forEach(function(s){
+    var all=s.s.every(function(x){return x}),c=el('div','card'+(all?' set':'')),h=el('div','head');
+    h.appendChild(el('span',null,s.n));h.appendChild(el('span','tag',all?'SET':'NOT SET'));c.appendChild(h);
+    c.appendChild(el('div','where',Object.prototype.hasOwnProperty.call(W,s.i)?'Where: '+W[s.i]:'Your own endpoint: the key your server expects.'));
+    s.f.forEach(function(f,i){
+      var l=el('label',null,(L[f]||f).toUpperCase()+(s.s[i]?' (saved: type to replace it)':'')),inp=el('input');
+      inp.type=f==='name'?'text':'password';inp.autocomplete='off';inp.autocapitalize='off';inp.spellcheck=false;
+      inp.setAttribute('autocorrect','off');inp.dataset.slot=s.i;inp.dataset.field=f;inp.maxLength=512;
+      l.appendChild(inp);c.appendChild(l)});
+    box.appendChild(c)})
+}).catch(function(){$('list').textContent='Could not reach Rune. Stay on the Rune Wi-Fi and reload this page.'});
+$('save').onclick=function(){
+  var keys={},n=0;
+  Array.prototype.forEach.call(document.querySelectorAll('input'),function(i){var v=i.value.trim();if(!v)return;(keys[i.dataset.slot]=keys[i.dataset.slot]||{})[i.dataset.field]=v;n++});
+  if(!n)return say('Type or paste at least one key first.',0);
+  say('Saving in Rune...',1);$('save').disabled=true;
+  fetch('/keys',{method:'POST',headers:{'Content-Type':'text/plain'},body:JSON.stringify({k:K,keys:keys})}).then(function(r){return r.json()}).then(function(j){
+    if(!j.ok){say(j.msg||'Rune did not take them.',0);$('save').disabled=false;return}
+    $('form').hidden=true;$('done').hidden=false;$('saved').textContent=j.msg||'Saved in Rune.'
+  }).catch(function(){say('Could not reach Rune. Try again.',0);$('save').disabled=false})};
+</script></body></html>

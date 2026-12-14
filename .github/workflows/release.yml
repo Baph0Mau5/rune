@@ -1,0 +1,96 @@
+# Build Rune for every Linux download and publish a GitHub release.
+# Runs when a version tag is pushed (git tag v1.2.0 && git push origin v1.2.0), or by hand from the
+# Actions tab (then it builds the tag you pick, or a test build without publishing).
+name: Release
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish a release (needs a v* tag checked out)
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+jobs:
+  # The prebuilt ADS-B decoder (dump1090-fa), one per architecture, the same on every distro.
+  adsb:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      matrix:
+        arch: [x86_64, arm64]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: docker/setup-qemu-action@v4
+        if: matrix.arch == 'arm64'
+        with:
+          platforms: arm64
+      - name: Build dump1090-fa (${{ matrix.arch }})
+        run: scripts/build-adsb.sh ${{ matrix.arch }} adsb
+      - uses: actions/upload-artifact@v7
+        with:
+          name: adsb-${{ matrix.arch }}
+          path: adsb/
+          retention-days: 1
+
+  linux:
+    needs: adsb
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: adsb-*
+          merge-multiple: true
+          path: release/
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            app/package-lock.json
+            desktop/package-lock.json
+      - name: Packaging tools (rpm, bsdtar, fpm)
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq rpm libarchive-tools ruby ruby-dev build-essential
+          sudo gem install --no-document fpm
+      - name: Version matches the tag
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          v=$(node -p "require('./desktop/package.json').version")
+          [ "v$v" = "${GITHUB_REF_NAME}" ] || { echo "desktop/package.json is $v but the tag is ${GITHUB_REF_NAME}"; exit 1; }
+      - name: Install
+        run: |
+          npm ci --prefix app --no-audit --no-fund
+          npm ci --prefix desktop --no-audit --no-fund
+      - name: Typecheck
+        run: cd app && npx tsc --noEmit -p .
+      - name: Build the page
+        run: npm run web --prefix desktop
+      - name: Build packages (x64 + arm64)
+        env:
+          USE_SYSTEM_FPM: 'true'
+        run: cd desktop && npx electron-builder --linux --publish never
+      - name: Name the downloads
+        run: scripts/collect-release.sh desktop/dist release
+      - name: Publish
+        if: startsWith(github.ref, 'refs/tags/v') && (github.event_name == 'push' || inputs.publish)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          notes=$(git tag -l --format='%(contents)' "${GITHUB_REF_NAME}")
+          [ -n "$notes" ] || notes="Rune ${GITHUB_REF_NAME}"
+          gh release create "${GITHUB_REF_NAME}" release/* --title "Rune ${GITHUB_REF_NAME}" --notes "$notes" --verify-tag
+      - name: Keep the test build
+        if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: rune-linux
+          path: release/
+          retention-days: 5

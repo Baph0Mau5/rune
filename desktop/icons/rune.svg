@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+<defs>
+ <radialGradient id="g" cx="50%" cy="55%" r="60%"><stop offset="0" stop-color="#0a1fd6" stop-opacity=".55"/><stop offset=".6" stop-color="#05106b" stop-opacity=".35"/><stop offset="1" stop-color="#000" stop-opacity="0"/></radialGradient>
+ <filter id="glow" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="14" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+ <clipPath id="c"><rect x="32" y="32" width="960" height="960" rx="180"/></clipPath>
+</defs>
+<g clip-path="url(#c)">
+ <rect width="1024" height="1024" fill="#000"/>
+ <rect width="1024" height="1024" fill="url(#g)"/>
+ <g stroke="#1c2033" stroke-width="3"><path d="M0,64 H1024"/><path d="M0,112 H1024"/><path d="M0,160 H1024"/><path d="M0,208 H1024"/><path d="M0,256 H1024"/><path d="M0,304 H1024"/><path d="M0,352 H1024"/><path d="M0,400 H1024"/><path d="M0,448 H1024"/><path d="M0,496 H1024"/><path d="M0,544 H1024"/><path d="M0,592 H1024"/><path d="M0,640 H1024"/><path d="M0,688 H1024"/><path d="M0,736 H1024"/><path d="M0,784 H1024"/><path d="M0,832 H1024"/><path d="M0,880 H1024"/><path d="M0,928 H1024"/><path d="M0,976 H1024"/></g>
+ <rect x="0" y="0" width="1024" height="150" fill="#00f900"/>
+ <text x="512" y="112" text-anchor="middle" font-family="Liberation Mono" font-weight="bold" font-size="104" letter-spacing="34" fill="#000">RUNE</text>
+</g>
+<g filter="url(#glow)" fill="none" stroke-linejoin="miter">
+ <circle cx="512" cy="540" r="344" stroke="#00f900" stroke-width="22"/>
+ <path d="M424,790 V316 L592,432 M444,492 L592,594" stroke="#92fb00" stroke-width="46" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10"/>
+</g>
+<path d="M124,250 h52 M150,224 v52" stroke="#00f900" stroke-width="10" stroke-linecap="square"/><path d="M848,250 h52 M874,224 v52" stroke="#00f900" stroke-width="10" stroke-linecap="square"/><path d="M124,890 h52 M150,864 v52" stroke="#00f900" stroke-width="10" stroke-linecap="square"/><path d="M848,890 h52 M874,864 v52" stroke="#00f900" stroke-width="10" stroke-linecap="square"/>
+<rect x="32" y="32" width="960" height="960" rx="180" fill="none" stroke="#00f900" stroke-width="8" opacity=".7"/>
+</svg>

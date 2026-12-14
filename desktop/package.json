@@ -1,0 +1,204 @@
+{
+  "name": "rune-desktop",
+  "productName": "Rune",
+  "version": "1.3.5",
+  "description": "Rune: wardriving with Sigil boards, Flippers, SDRs and LoRa",
+  "main": "main.js",
+  "author": {
+    "name": "Baph0Mau5",
+    "email": "316056130+Baph0Mau5@users.noreply.github.com"
+  },
+  "license": "MIT",
+  "scripts": {
+    "web": "cd ../app && npx expo export --platform web --output-dir ../desktop/web --clear",
+    "start": "npm run web && electron .",
+    "dist:linux": "npm run web && electron-builder --linux --publish never",
+    "dist:win": "npm run web && electron-builder --win nsis portable --x64",
+    "dev": "RUNE_DEV_URL=http://localhost:8081 electron ."
+  },
+  "build": {
+    "appId": "io.github.cvlt-of-baph0mau5.rune",
+    "files": [
+      "main.js",
+      "preload.js",
+      "ble.js",
+      "serial.js",
+      "gpsd.js",
+      "lora.js",
+      "radios.js",
+      "capture.js",
+      "bluescan.js",
+      "chips.js",
+      "runelink.js",
+      "ota.js",
+      "osint.js",
+      "adsb.js",
+      "adsb-upload.js",
+      "keys.js",
+      "sdrrole.js",
+      "spectrum.js",
+      "mesh.js",
+      "storage.js",
+      "sound.js",
+      "cleanspawn.js",
+      "spectrum-dsp.js",
+      "uploads.js",
+      "setupdir.js",
+      "terminal.js",
+      "phoneportal.js",
+      "portal-page.html",
+      "keys-page.html",
+      "profile.js",
+      "portal-bg.jpg",
+      "streets.js",
+      "streets/**",
+      "icon.png",
+      "updater.js",
+      "nodelog.js",
+      "ghostlink.js"
+    ],
+    "extraResources": [
+      {
+        "from": "web",
+        "to": "web"
+      },
+      {
+        "from": "../setup",
+        "to": "setup"
+      }
+    ],
+    "directories": {
+      "output": "dist"
+    },
+    "linux": {
+      "executableName": "rune",
+      "category": "Network",
+      "icon": "icon.png",
+      "maintainer": "Baph0Mau5 <316056130+Baph0Mau5@users.noreply.github.com>",
+      "synopsis": "Wardriving with Sigil boards, Flippers, SDRs and LoRa",
+      "desktop": {
+        "entry": {
+          "StartupWMClass": "Rune",
+          "Keywords": "wardrive;wifi;bluetooth;lora;sdr;"
+        }
+      },
+      "target": [
+        {
+          "target": "AppImage",
+          "arch": [
+            "x64",
+            "arm64"
+          ]
+        },
+        {
+          "target": "deb",
+          "arch": [
+            "x64",
+            "arm64"
+          ]
+        },
+        {
+          "target": "rpm",
+          "arch": [
+            "x64",
+            "arm64"
+          ]
+        },
+        {
+          "target": "pacman",
+          "arch": [
+            "x64",
+            "arm64"
+          ]
+        }
+      ],
+      "artifactName": "Rune-${version}-${arch}.${ext}"
+    },
+    "win": {
+      "icon": "icon.png",
+      "signAndEditExecutable": false
+    },
+    "productName": "Rune",
+    "deb": {
+      "packageName": "rune",
+      "afterInstall": "build-linux/after-install.sh",
+      "afterRemove": "build-linux/after-remove.sh",
+      "depends": [
+        "libgtk-3-0",
+        "libnotify4",
+        "libnss3",
+        "libxss1",
+        "libxtst6",
+        "xdg-utils",
+        "libatspi2.0-0",
+        "libuuid1",
+        "libsecret-1-0"
+      ],
+      "fpm": [
+        "--deb-recommends",
+        "libsecret-tools",
+        "--deb-recommends",
+        "bluez",
+        "--deb-recommends",
+        "policykit-1 | pkexec",
+        "--deb-suggests",
+        "rtl-433",
+        "--deb-suggests",
+        "gpsd",
+        "--deb-suggests",
+        "iw",
+        "--deb-suggests",
+        "python3-pyosmium"
+      ]
+    },
+    "rpm": {
+      "packageName": "rune",
+      "afterInstall": "build-linux/after-install.sh",
+      "afterRemove": "build-linux/after-remove.sh",
+      "depends": [
+        "gtk3",
+        "libnotify",
+        "nss",
+        "libXScrnSaver",
+        "libXtst",
+        "xdg-utils",
+        "at-spi2-core",
+        "libuuid",
+        "libsecret"
+      ],
+      "fpm": [
+        "--rpm-tag",
+        "Recommends: bluez",
+        "--rpm-tag",
+        "Recommends: polkit"
+      ]
+    },
+    "pacman": {
+      "packageName": "rune",
+      "afterInstall": "build-linux/after-install.sh",
+      "afterRemove": "build-linux/after-remove.sh",
+      "depends": [
+        "gtk3",
+        "libnotify",
+        "nss",
+        "libxss",
+        "libxtst",
+        "xdg-utils",
+        "at-spi2-core",
+        "util-linux-libs",
+        "libsecret"
+      ]
+    }
+  },
+  "devDependencies": {
+    "electron": "^45.3.1",
+    "electron-builder": "^26.18.0"
+  },
+  "allowScripts": {
+    "electron@45.3.1": true
+  },
+  "dependencies": {
+    "dbus-next": "^0.10.2"
+  },
+  "homepage": "https://github.com/Baph0Mau5/rune"
+}

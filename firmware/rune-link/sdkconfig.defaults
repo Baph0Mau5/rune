@@ -1,0 +1,48 @@
+# Rune Link: BLE central relay for Rune, over the chip's native USB serial.
+CONFIG_BT_ENABLED=y
+CONFIG_BT_NIMBLE_ENABLED=y
+CONFIG_BT_NIMBLE_ROLE_CENTRAL=y
+CONFIG_BT_NIMBLE_ROLE_OBSERVER=y
+CONFIG_BT_NIMBLE_ROLE_PERIPHERAL=n
+CONFIG_BT_NIMBLE_ROLE_BROADCASTER=n
+# Links per chip are set in sdkconfig.defaults.<target> (C5: 20, S3: 9).
+# Bonds: room for every link plus spares; the T-Dongle bundle shares this store with sigil-sense.
+CONFIG_BT_NIMBLE_MAX_BONDS=32
+CONFIG_BT_NIMBLE_MAX_CCCDS=40
+CONFIG_BT_NIMBLE_SECURITY_ENABLE=y
+CONFIG_BT_NIMBLE_SM_LEGACY=y
+CONFIG_BT_NIMBLE_SM_SC=y
+CONFIG_BT_NIMBLE_NVS_PERSIST=y
+CONFIG_BT_NIMBLE_ATT_PREFERRED_MTU=517
+CONFIG_BT_NIMBLE_GATT_MAX_PROCS=40
+CONFIG_BT_NIMBLE_LOG_LEVEL_NONE=y
+# The host task runs every GATT callback and builds the JSON lines: give it room.
+CONFIG_BT_NIMBLE_HOST_TASK_STACK_SIZE=8192
+# The native USB port carries the @L protocol. The console stays on it only so a crash report
+# (panic backtrace) reaches the PC; app logging is off, so nothing else is printed there.
+CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG=y
+CONFIG_ESP_SYSTEM_PANIC_PRINT_REBOOT=y
+CONFIG_LOG_DEFAULT_LEVEL_NONE=y
+CONFIG_BOOTLOADER_LOG_LEVEL_NONE=y
+CONFIG_PARTITION_TABLE_SINGLE_APP_LARGE=y
+CONFIG_ESPTOOLPY_FLASHSIZE_4MB=y
+CONFIG_COMPILER_OPTIMIZATION_SIZE=y
+CONFIG_ESP_TASK_WDT_INIT=y
+CONFIG_ESP_TASK_WDT_TIMEOUT_S=10
+# Show stack overflows as a reset reason instead of silent corruption.
+CONFIG_FREERTOS_CHECK_STACKOVERFLOW_CANARY=y
+# Phone portal (portal.c, Avicide photos): a small access point only while Rune asks for it. Few
+# Wi-Fi buffers (one phone, one photo at a time) to leave RAM for 20 board links; long request
+# headers from phone browsers.
+CONFIG_ESP_WIFI_STATIC_RX_BUFFER_NUM=4
+CONFIG_ESP_WIFI_DYNAMIC_RX_BUFFER_NUM=12
+CONFIG_ESP_WIFI_DYNAMIC_TX_BUFFER_NUM=12
+CONFIG_ESP_WIFI_AMPDU_TX_ENABLED=n
+CONFIG_ESP_WIFI_AMPDU_RX_ENABLED=n
+CONFIG_HTTPD_MAX_REQ_HDR_LEN=1536
+CONFIG_ESP_COEX_SW_COEXIST_ENABLE=y
+# Phone portal: small TCP segments. With board links up, full-size Wi-Fi frames from the dongle were
+# lost (the page never arrived; small replies did, 2026-12-02): shorter frames fit between BLE events.
+CONFIG_LWIP_TCP_MSS=536
+CONFIG_LWIP_TCP_SND_BUF_DEFAULT=4288
+CONFIG_LWIP_TCP_WND_DEFAULT=4288

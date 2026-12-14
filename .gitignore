@@ -1,0 +1,23 @@
+# Build output
+firmware/*/build/
+firmware/*/out/
+firmware/*/out-*/
+firmware/*/sdkconfig
+firmware/*/sdkconfig.old
+app/node_modules/
+app/.expo/
+app/dist/
+desktop/node_modules/
+desktop/dist/
+desktop/web/
+__pycache__/
+*.pyc
+
+# Secrets: never commit
+secrets.env
+*.env
+upload.txt
+**/upload.txt
+
+# Firmware images (Rune loads them from Documents/Rune/firmware or a local sigil-sense build)
+*.bin
