@@ -41,7 +41,7 @@ for (const c of clicks) {
   if (c.startsWith('@eval:')) { logs.push('EVAL ' + JSON.stringify(await ev(c.slice(6)))); continue; }
   if (c.startsWith('@key:')) { await key(c.slice(5), c.slice(5)); await sleep(500); continue; }
   const rect = await ev(`(() => { const want = ${JSON.stringify(c)}; const all = [...document.querySelectorAll('div,span')].filter(e => e.offsetParent !== null && e.textContent.trim() === want);
-    const el = all.sort((a,b)=>a.querySelectorAll('*').length-b.querySelectorAll('*').length)[0]; if (!el) return null; const r = el.getBoundingClientRect(); return { x: r.x + r.width/2, y: r.y + r.height/2 }; })()`);
+    const el = all.sort((a,b)=>a.querySelectorAll('*').length-b.querySelectorAll('*').length)[0]; if (!el) return null; el.scrollIntoView({ block: 'center' }); const r = el.getBoundingClientRect(); return { x: r.x + r.width/2, y: r.y + r.height/2 }; })()`);
   if (!rect) { logs.push('NOT FOUND: ' + c); continue; }
   for (const type of ['mouseMoved', 'mousePressed', 'mouseReleased']) await send('Input.dispatchMouseEvent', { type, x: rect.x, y: rect.y, button: 'left', clickCount: 1 });
   await sleep(700);

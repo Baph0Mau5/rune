@@ -154,8 +154,9 @@ underneath. Press it again when the coast is clear.
 - **Uploads.** WiGLE, WDGWars and WarDrift, plus endpoints of your own (HTTPS only).
 - **Updates.** Settings > Updates checks, downloads, verifies and restarts. See [Updates](#updates).
 - **Themes.** Settings > Theme: your own colours, background (a gradient, a tint, your own
-  picture) and some flare (scanlines, grain), saved and shared as a file. It still looks like Rune
-  no matter how hard you try. See [docs/theming.md](docs/theming.md).
+  picture), some flare (scanlines, grain), a font (UMBRAVOX's pixel lettering or your own) and
+  UMBRAVOX's rites (the circle, wards, titles out of runes, the Grimoire frame), saved and shared as a
+  file. It still looks like Rune no matter how hard you try. See [docs/theming.md](docs/theming.md).
 
 <p align="center"><img src="docs/images/profile-levels.webp" alt="Profile, Levels: XP for each kind of find and the unlocks" width="80%"></p>
 

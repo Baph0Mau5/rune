@@ -50,6 +50,24 @@ export async function chooseThemeFile(): Promise<string | null> {
   return f.text();
 }
 
+const FONT_TYPES: Record<string, string> = { ttf: 'font/ttf', otf: 'font/otf', woff: 'font/woff', woff2: 'font/woff2' };
+export const MAX_FONT_BYTES = 1_000_000;
+
+/** A font file from disk, as a data URL a theme can carry (TTF, OTF, WOFF or WOFF2, up to 1 MB). */
+export async function chooseFontFile(): Promise<{ data: string; name: string } | null> {
+  if (!CAN_FILES) return null;
+  const f = await choose('.ttf,.otf,.woff,.woff2');
+  if (!f) return null;
+  const ext = (f.name.split('.').pop() ?? '').toLowerCase();
+  const type = FONT_TYPES[ext];
+  if (!type) throw new Error('That is not a font file (TTF, OTF, WOFF or WOFF2).');
+  if (f.size > MAX_FONT_BYTES) throw new Error('That font is over 1 MB. Try the WOFF2 version of it, which is smaller.');
+  const bytes = new Uint8Array(await f.arrayBuffer());
+  let bin = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return { data: `data:${type};base64,${btoa(bin)}`, name: f.name.replace(/\.[^.]+$/, '').slice(0, 40) };
+}
+
 /** Save a theme file (the desktop app shows its Save dialog). */
 export function saveThemeFile(t: Theme) {
   if (!CAN_FILES) return;

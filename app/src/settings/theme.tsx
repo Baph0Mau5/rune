@@ -10,10 +10,10 @@ import { Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-na
 import { Body, Check, Col, Heading, HudButton, Panel, Rule, Screen, Tag } from '../hudkit';
 import { MONO, MONO_MED, PIXEL, SANS_BOLD, useTheme } from '../ui';
 import { copyText } from '../setupcmd';
-import { Background, BgKind, checkTheme, derive, fixTheme, hex, inkOn, nudge, parseTheme, PRESETS, Seeds, serializeTheme, STOCK, Theme } from '../theme/palette';
+import { Background, BgKind, checkTheme, derive, fixTheme, hex, inkOn, nudge, parseTheme, PRESETS, ritesOf, Seeds, serializeTheme, STOCK, Theme } from '../theme/palette';
 import { getTheme, removeFromLibrary, resetTheme, saveToLibrary, setTheme, themeSaveFailed, useLibrary, useThemeSpec } from '../theme/store';
 import { BackgroundFill } from '../theme/backdrop';
-import { CAN_FILES, choosePicture, chooseThemeFile, saveThemeFile } from '../theme/files';
+import { CAN_FILES, chooseFontFile, choosePicture, chooseThemeFile, saveThemeFile } from '../theme/files';
 
 const SEEDS: { key: keyof Seeds; label: string; hint: string }[] = [
   { key: 'accent', label: 'Accent', hint: 'Buttons, the active tab, the logo block, good news.' },
@@ -93,8 +93,11 @@ export function ThemeView() {
             {CAN_FILES ? <HudButton label="Save file…" onPress={() => saveThemeFile({ ...spec, name, author })} /> : null}
             <HudButton label="Copy as text" onPress={() => {
               const { image: _i, ...bgNoPic } = spec.background;
-              const share = spec.background.kind === 'image' ? { ...spec, name, author, background: { ...bgNoPic, kind: 'stock' as const } } : { ...spec, name, author };
-              copyText(serializeTheme(share)).then(() => tell(spec.background.kind === 'image' ? 'Copied (without your picture: too big for text; save a file to share it).' : 'Copied. Paste it anywhere.'))
+              const pic = spec.background.kind === 'image', ownFont = spec.font?.kind === 'file';
+              let share: Theme = pic ? { ...spec, name, author, background: { ...bgNoPic, kind: 'stock' as const } } : { ...spec, name, author };
+              if (ownFont) { const { font: _f, ...noFont } = share; share = noFont; }
+              const left = [pic ? 'your picture' : '', ownFont ? 'your font' : ''].filter(Boolean).join(' and ');
+              copyText(serializeTheme(share)).then(() => tell(left ? `Copied (without ${left}: too big for text; save a file to share it).` : 'Copied. Paste it anywhere.'))
                 .catch(() => tell('Could not copy.', true));
             }} />
           </View>
@@ -167,6 +170,37 @@ export function ThemeView() {
           {note ? <Body small bad={note.bad} good={!note.bad}>{note.text}</Body> : null}
         </Panel>
         <Panel style={{ gap: 8 }}>
+          <Heading>FONT · RITES · FRAME</Heading>
+          <Text style={[st.sub, { color: t.mute }]}>FONT</Text>
+          <View style={st.wrap}>
+            <HudButton label="Rune" primary={!spec.font || spec.font.kind === 'stock'} onPress={() => apply(without(spec, 'font'))} />
+            <HudButton label="UMBRAVOX pixel" primary={spec.font?.kind === 'pixel'} onPress={() => apply({ ...spec, font: { kind: 'pixel' } })} />
+            {CAN_FILES ? <HudButton label={spec.font?.kind === 'file' ? `Mine: ${short(spec.font.name ?? 'font', 16)}` : 'My own font…'} primary={spec.font?.kind === 'file'} onPress={pickFont} /> : null}
+          </View>
+          <Body mute small>UMBRAVOX pixel sets titles, labels, numbers and the menu in UMBRAVOX's own lettering; body text stays readable. Your own font (TTF, OTF, WOFF, up to 1 MB) sets everything. Desktop app only.</Body>
+          <Rule />
+          <Text style={[st.sub, { color: t.mute }]}>RITES</Text>
+          <Body mute small>UMBRAVOX's rites, anywhere in Rune. War Rig &gt; UMBRAVOX always has them.</Body>
+          <Check label="The circle behind every page" checked={ritesOf(spec).circle} onChange={(v) => apply({ ...spec, rites: { ...ritesOf(spec), circle: v } })} />
+          <Check label="Titles surface out of runes" checked={ritesOf(spec).runeText} onChange={(v) => apply({ ...spec, rites: { ...ritesOf(spec), runeText: v } })} />
+          <Check label="Alerts and node news arrive as wards" checked={ritesOf(spec).wards} onChange={(v) => apply({ ...spec, rites: { ...ritesOf(spec), wards: v } })} />
+          <Rule />
+          <Text style={[st.sub, { color: t.mute }]}>FRAME</Text>
+          <View style={st.wrap}>
+            <HudButton label="Rune" primary={spec.frame !== 'grimoire'} onPress={() => apply(without(spec, 'frame'))} />
+            <HudButton label="Grimoire" primary={spec.frame === 'grimoire'} onPress={() => apply({ ...spec, frame: 'grimoire' })} />
+          </View>
+          <Body mute small>Grimoire: UMBRAVOX-style windows (a rune on every title, corner marks, an inner border) that arrive by a ward, and a rune beside every menu entry.</Body>
+          <Rule />
+          <Text style={[st.sub, { color: t.mute }]}>MOTION</Text>
+          <View style={st.wrap}>
+            {(['full', 'calm', 'off'] as const).map((m) => (
+              <HudButton key={m} label={m === 'full' ? 'Full' : m === 'calm' ? 'Calm' : 'Still'} primary={(spec.motion ?? 'full') === m} onPress={() => apply(m === 'full' ? without(spec, 'motion') : { ...spec, motion: m })} />
+            ))}
+          </View>
+          <Body mute small>Calm: reveals play once and nothing loops. Still: no motion. Rites pause when Rune is hidden or idle for 5 minutes.</Body>
+        </Panel>
+        <Panel style={{ gap: 8 }}>
           <Heading>NAME IT</Heading>
           <TextInput value={name} onChangeText={setName} maxLength={40} placeholder="Theme name" placeholderTextColor={t.mute} style={[st.input, { color: t.fg, borderColor: t.line }]} />
           <TextInput value={author} onChangeText={setAuthor} maxLength={40} placeholder="Made by (optional)" placeholderTextColor={t.mute} style={[st.input, { color: t.fg, borderColor: t.line }]} />
@@ -178,11 +212,16 @@ export function ThemeView() {
             <HudButton label="Undo" disabled={!undo.length} onPress={back} />
             <HudButton label="Back to stock Rune" onPress={() => { setUndo((u) => [getTheme(), ...u]); resetTheme(); setName('My Rune'); setAuthor(''); tell('Back to Rune as it ships. Undo brings yours back.'); }} />
           </View>
-          <Body mute small>Always Rune: the layout, the type, the sigil and the logo stay, and Rune stays dark. Colours that would be hard to read are flagged, and lightened when a theme is opened.</Body>
+          <Body mute small>Always Rune: the layout, the sigil and the logo stay, and Rune stays dark. Colours that would be hard to read are flagged, and lightened when a theme is opened.</Body>
         </Panel>
       </Col>
     </Screen>
   );
+
+  function pickFont() {
+    chooseFontFile().then((f) => { if (f) { apply({ ...spec, font: { kind: 'file', data: f.data, name: f.name } }); tell(`Font "${f.name}" in place.`); } })
+      .catch((e) => tell(String(e?.message ?? e), true));
+  }
 
   function pickPicture() {
     if (!CAN_FILES) { tell('Pictures can be chosen in the desktop app.', true); return; }
@@ -191,9 +230,14 @@ export function ThemeView() {
   }
 }
 
+const short = (s: string, n: number) => (s.length > n ? s.slice(0, n - 1) + '…' : s);
+
+/** The theme without one of its optional parts (so stock stays exactly stock). */
+function without<K extends 'font' | 'frame' | 'motion' | 'rites'>(t: Theme, k: K): Theme { const { [k]: _x, ...rest } = t; return rest as Theme; }
+
 const step = (v: number, d: number, lo: number, hi: number) => Math.round(Math.max(lo, Math.min(hi, v + d)) * 100) / 100;
 // Same colours and background: the preset is what is showing (names may differ).
-const sameLook = (a: Theme, b: Theme) => JSON.stringify([a.colors, a.background, a.glass, a.effects]) === JSON.stringify([b.colors, b.background, b.glass, b.effects]);
+const sameLook = (a: Theme, b: Theme) => JSON.stringify([a.colors, a.background, a.glass, a.effects, ritesOf(a), a.frame ?? 'rune', a.font?.kind ?? 'stock']) === JSON.stringify([b.colors, b.background, b.glass, b.effects, ritesOf(b), b.frame ?? 'rune', b.font?.kind ?? 'stock']);
 
 // ---------- pieces ----------
 
@@ -342,6 +386,7 @@ const st = StyleSheet.create({
   hexInput: { width: 96 },
   stepper: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   check: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  sub: { fontFamily: MONO_MED, fontSize: 10, letterSpacing: 2, marginTop: 4 },
   colorBox: { borderWidth: 1, padding: 2 },
   colorHead: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 5, paddingHorizontal: 4 },
   swatch: { width: 22, height: 22, borderWidth: 1 },
