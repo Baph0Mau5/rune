@@ -5,7 +5,7 @@ import React from 'react';
 import { Image, Platform, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { ritesOf, type Background, type Effects } from './palette';
-import { Circle } from '../rites/kit';
+import { Seal } from '../rites/seal';
 import { getPalette, useThemeSpec } from './store';
 
 // The Baph0Mau5 art: as regraded for the 2026-12-09 redesign, and as drawn.
@@ -52,8 +52,9 @@ export function Backdrop({ veiled }: { veiled: boolean }) {
 function BackCircle() {
   const { width, height } = useWindowDimensions();
   return (
-    <View style={[StyleSheet.absoluteFill, { alignItems: 'center', justifyContent: 'center', opacity: 0.18 }]} pointerEvents="none">
-      <Circle size={Math.round(Math.min(width, height) * 0.9)} />
+    <View style={[StyleSheet.absoluteFill, { alignItems: 'center', justifyContent: 'center', opacity: 0.16, overflow: 'hidden' }]} pointerEvents="none">
+      {/* The seal, quiet and without sigils: its outer ring spans about 85% of the shorter side. */}
+      <Seal size={Math.round(Math.min(width, height) * 1.5)} activity={0.05} />
     </View>
   );
 }

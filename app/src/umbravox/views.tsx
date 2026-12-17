@@ -15,8 +15,9 @@ import { BoardLive, LinkState, bestFix, connectBoard, disconnectBoard, getLink, 
 import { mac } from '../privacy';
 import { rgba } from '../theme/palette';
 import { getFeed, subscribeFeed, FeedAp } from '../drive/feed';
-import { bandOf, bssidAngle, rssiRadius, spectrum } from '../rites/geometry';
-import { Candle, Circle, RuneText } from '../rites/kit';
+import { activityOf, bandOf, bssidAngle, rssiRadius, spectrum } from '../rites/geometry';
+import { Candle, RuneText } from '../rites/kit';
+import { Seal } from '../rites/seal';
 import { DEV_TAB, devBoard, startDevFeed } from '../rites/devdata';
 
 function useLinkState(): LinkState {
@@ -114,7 +115,7 @@ function CorePanel({ row }: { row?: Row }) {
         <Heading>CORE</Heading>
         <Body mute>{row ? 'Connect this Umbravox to start a wardrive from Rune.' : 'Connect an Umbravox to see it here.'}</Body>
         <View style={{ alignItems: 'center', paddingVertical: 8, gap: 6 }}>
-          <Circle size={220} faint />
+          <Seal size={240} seeking />
           <Text style={[st.label, { color: t.mute }]}>NO CORE ATTUNED</Text>
         </View>
       </Panel>
@@ -222,9 +223,10 @@ function CoreRite({ b }: { b: BoardLive }) {
   const mine = aps.filter((a) => a.from === b.name && now - a.last < WINDOW_MS);
   const five = mine.filter((a) => bandOf(a.ch) === '5').length;
   const contacts = mine.map((a) => ({ key: a.bssid, a: bssidAngle(a.bssid, SEED), r: rssiRadius(a.rssi, 1), color: bandOf(a.ch) === '5' ? t.acc : t.violet2, age: (now - a.last) / 1000 }));
-  const marks = Object.values(b.cnodes ?? {}).sort((x, y) => x.id.localeCompare(y.id)).map((n) => ({ key: n.id, lit: now - n.lastAt < WINDOW_MS }));
+  // Node sigils in a stable order (by id), so a node keeps its point of the star.
+  const nodes = Object.values(b.cnodes ?? {}).sort((x, y) => x.id.localeCompare(y.id)).map((n) => ({ key: n.id, live: now - n.lastAt < WINDOW_MS, flareAt: n.lastAt }));
   const tileW = dense ? 116 : 148;
-  const size = Math.round(Math.max(140, Math.min(dense ? 230 : 340, w - tileW - 14)));
+  const size = Math.round(Math.max(160, Math.min(dense ? 260 : 380, w - tileW - 14)));
   return (
     <View style={{ gap: 8 }} onLayout={(e) => setW(e.nativeEvent.layout.width)}>
       <View style={{ flexDirection: 'row', gap: 14, alignItems: 'center' }}>
@@ -235,7 +237,7 @@ function CoreRite({ b }: { b: BoardLive }) {
           <Tile label="PER MIN" value={n0(b.rate?.wifi)} stripe={t.line2} />
         </View>
         {w ? <View style={{ flex: 1, alignItems: 'center', gap: 4 }}>
-          <Circle size={size} sweep={!!b.run} contacts={contacts} marks={marks} />
+          <Seal size={size} activity={activityOf(b.rate?.wifi ?? 0)} seeking={!b.run} contacts={contacts} nodes={nodes} />
           <Text style={[st.label, { color: t.mute }]}>{`${mine.length} HEARD · LAST 60 S · ANGLE IS NOT A BEARING`}</Text>
         </View> : null}
       </View>
