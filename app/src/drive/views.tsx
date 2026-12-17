@@ -199,6 +199,7 @@ function Tile({ label, value, sub, on }: { label: string; value: string; sub: st
 
 export function DriveLive() {
   useUnits();
+  const t = useTheme();
   const { width } = useWindowDimensions();
   const l = useLink();
   const g = useSubGhz();
@@ -241,8 +242,8 @@ export function DriveLive() {
 
   if (width >= 700) { // desktop windows, including one tiled at half a screen (the HUD gives it the space)
     const chip = (label: string, value: string, on: boolean) => (
-      <View key={label} style={[v.chip, { borderColor: on ? 'rgba(200,255,46,0.6)' : 'rgba(255,255,255,0.1)' }]}>
-        <Text style={[v.label, { color: on ? '#C8FF2E' : '#7b8190' }]}>{label}</Text>
+      <View key={label} style={[v.chip, { borderColor: on ? t.accLine : 'rgba(255,255,255,0.1)' }]}>
+        <Text style={[v.label, { color: on ? t.acc : t.mute }]}>{label}</Text>
         <Text style={[v.chipValue, { color: '#e9ecef' }]} numberOfLines={1}>{value}</Text>
       </View>
     );

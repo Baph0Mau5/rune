@@ -4,27 +4,13 @@ import { Loader } from './motion';
 
 // Rune palette (redesign approved 2026-12-09, after the Marathon-inspired mock-ups): hairline dark
 // panels on ink, acid lime for actions, violet for identity and level, flame orange for alerts.
-// Always dark.
-const terminal = {
-  bg: '#0A0A0C',      // ink
-  card: '#111115',    // panel
-  fg: '#E9E7EF',      // text
-  sub: '#B8B6C2',     // secondary text
-  mute: '#8C8A96',    // muted text, labels
-  line: '#23232A',    // hairlines between rows and around panels
-  line2: '#2A2A31',   // chip outlines
-  acc: '#C8FF2E',     // acid lime: primary action, active state
-  acc2: '#C8FF2E',    // was neon green: logo blocks, headings, "good" state; now the same lime
-  violet: '#A45CFF',  // identity: level, profile, node manager
-  violet2: '#C9A6FF', // violet text on dark
-  alert: '#FF8A1F',   // flame orange: alerts, suspicious devices
-  bad: '#ff246e',     // hot pink: errors, warnings
-  chip: '#1A1A20',    // inactive tab / inset tag
-  hi: '#E9E7EF',      // highlighted row (focus/hover): light fill, black text
-  glass: 'rgba(10, 10, 12, 0.86)', // panel over the background image
-};
-export type Theme = typeof terminal;
-export const useTheme = (): Theme => terminal;
+// Always dark. The colours now come from the theme (Settings > Theme, src/theme/): stock is Rune's
+// shipped palette to the hex (STOCK in src/theme/palette.ts); a user theme changes the seeds.
+import type { Palette } from './theme/palette';
+import { getPalette } from './theme/store';
+export type Theme = Palette;
+/** The palette in use. A plain read, not a hook: App.tsx re-renders everything when the theme changes. */
+export const useTheme = (): Theme => getPalette();
 
 // The sigil. A stain of corruption on the HUD.
 export const GLYPH = '⛧'; // ⛧
@@ -88,7 +74,7 @@ export function Btn({ title, onPress, primary, danger, busy, disabled }: {
     <Pressable disabled={disabled || busy} onPress={onPress} accessibilityRole="button"
       style={({ pressed }) => [s.btn, { backgroundColor: pressed && !disabled ? 'transparent' : bg, borderColor: pressed ? bg : t.line, opacity: disabled ? 0.6 : 1 }]}>
       {busy ? <Loader label={`${title}: working`} /> :
-        <Text style={{ color: primary ? '#07090c' : danger ? '#fff' : t.fg, fontWeight: '700', fontFamily: MONO, letterSpacing: 0.5 }}>{title}</Text>}
+        <Text style={{ color: primary ? t.ink : danger ? '#fff' : t.fg, fontWeight: '700', fontFamily: MONO, letterSpacing: 0.5 }}>{title}</Text>}
     </Pressable>
   );
 }

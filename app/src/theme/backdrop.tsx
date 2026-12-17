@@ -1,0 +1,68 @@
+// What sits behind Rune's pages, from the theme: the stock art, the ungraded art, a solid colour, a
+// gradient or the user's own picture, a tint over it, and the veil a section draws over it. Plus the
+// "flare" overlays (scanlines, vignette, grain) that sit over everything.
+import React from 'react';
+import { Image, Platform, StyleSheet, View } from 'react-native';
+import { LinearGradient } from 'expo-linear-gradient';
+import type { Background, Effects } from './palette';
+import { getPalette, useThemeSpec } from './store';
+
+// The Baph0Mau5 art: as regraded for the 2026-12-09 redesign, and as drawn.
+export const ART_GRADED = require('../../assets/rune-menu-background-graded.jpg');
+export const ART_RAW = require('../../assets/rune-menu-background.jpg');
+
+/** expo-linear-gradient points for a CSS angle (180 = top to bottom). */
+export function anglePoints(deg: number) {
+  const r = (deg * Math.PI) / 180, x = Math.sin(r) / 2, y = -Math.cos(r) / 2;
+  return { start: { x: 0.5 - x, y: 0.5 - y }, end: { x: 0.5 + x, y: 0.5 + y } };
+}
+
+/** The background alone (no veil), filling its parent. Used by the HUD and by the builder's preview. */
+export function BackgroundFill({ bg }: { bg: Background }) {
+  const fill = StyleSheet.absoluteFill;
+  let base: React.ReactNode;
+  if (bg.kind === 'solid') base = <View style={[fill, { backgroundColor: bg.from }]} />;
+  else if (bg.kind === 'gradient') base = <LinearGradient colors={[bg.from, bg.to]} {...anglePoints(bg.angle)} style={fill} />;
+  else {
+    const source = bg.kind === 'image' && bg.image ? { uri: bg.image } : bg.kind === 'art' ? ART_RAW : ART_GRADED;
+    base = <Image source={source} resizeMode="cover" style={[fill, { width: '100%', height: '100%' }]} accessibilityIgnoresInvertColors />;
+  }
+  return (
+    <View style={fill} pointerEvents="none">
+      {base}
+      {bg.tintAmt > 0 ? <View style={[fill, { backgroundColor: bg.tint, opacity: bg.tintAmt }]} /> : null}
+    </View>
+  );
+}
+
+/** The HUD's background. Inside a section (veiled) it steps back behind the pages by the theme's dim. */
+export function Backdrop({ veiled }: { veiled: boolean }) {
+  const t = useThemeSpec();
+  return (
+    <>
+      <BackgroundFill bg={t.background} />
+      {veiled ? <View style={[StyleSheet.absoluteFill, { backgroundColor: getPalette().scrim }]} pointerEvents="none" /> : null}
+    </>
+  );
+}
+
+// ---------- flare overlays (desktop/web: CSS does them cheaply) ----------
+
+const GRAIN = "url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E\")";
+const layer = (style: React.CSSProperties) =>
+  React.createElement('div', { style: { position: 'absolute', inset: 0, pointerEvents: 'none', ...style } });
+
+/** Scanlines, vignette and grain over a region (the whole app, or the builder's preview). */
+export function FlareLayer({ fx }: { fx: Effects }) {
+  if (Platform.OS !== 'web' || (!fx.scanlines && !fx.vignette && !fx.grain)) return null;
+  return (
+    <View style={[StyleSheet.absoluteFill, { zIndex: 500 }]} pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+      {fx.vignette ? layer({ background: 'radial-gradient(ellipse at center, rgba(0,0,0,0) 55%, rgba(0,0,0,0.55) 100%)' }) : null}
+      {fx.scanlines ? layer({ background: 'repeating-linear-gradient(to bottom, rgba(0,0,0,0.22) 0px, rgba(0,0,0,0.22) 1px, transparent 1px, transparent 3px)' }) : null}
+      {fx.grain ? layer({ backgroundImage: GRAIN, opacity: 0.09, mixBlendMode: 'overlay' }) : null}
+    </View>
+  );
+}
+
+/** The flare over the whole app, from the current theme. */
+export function Flare() { return <FlareLayer fx={useThemeSpec().effects} />; }

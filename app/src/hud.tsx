@@ -10,6 +10,7 @@ import { Home, HomeTag } from './home';
 import { Resolve } from './motion';
 import { LevelUp } from './profile/levelup';
 import { Boot, canQuit, quitRune } from './boot';
+import { Backdrop } from './theme/backdrop';
 import { PageGuard } from './pageguard';
 import { useRuns } from './devices/views';
 import { useAlerts } from './alerts/views';
@@ -75,8 +76,6 @@ export const VERSION: string = (typeof window !== 'undefined' && (window as any)
   || require('../app.json').expo.version;
 // react-native-web renders dataSet as data-* attributes; keypad.ts finds zones by data-zone.
 const zoneAttr = (id: string) => ({ dataSet: { zone: id } }) as object;
-// The Baph0Mau5 art, regraded for the 2026-12-09 redesign (indigo, violet and lime; dark on the left for the menu).
-const BG = require('../assets/rune-menu-background-graded.jpg');
 
 // ---------- sections ----------
 
@@ -320,8 +319,8 @@ function Cta({ label, arrow, primary, onPress }: { label: string; arrow: string;
     <Pressable accessibilityRole="button" onPress={onPress}>
       {({ hovered, focused, pressed }: any) => {
         const lit = hovered || focused;
-        const bg = primary ? (lit ? '#E4FF8A' : t.acc) : lit ? t.hi : t.chip;
-        const fg = primary || lit ? '#000' : t.fg;
+        const bg = primary ? (lit ? t.accHover : t.acc) : lit ? t.hi : t.chip;
+        const fg = primary ? t.ink : lit ? '#000' : t.fg;
         return (
           <View style={[h.cta, { backgroundColor: bg, opacity: pressed ? 0.85 : 1, marginTop: 0 }]}>
             <Text style={[h.ctaText, { color: fg }]}>{label}</Text>
@@ -485,16 +484,16 @@ export function Hud() {
     <View style={[h.left, wide && { width: 210 }, compact && { gap: 10 }, dense && { width: 180, gap: 6 }]}>
       {dense ? null : compact ? (
         <View style={[h.logoBlock, h.logoRow, { backgroundColor: t.acc2 }]}>
-          <Ansuz size={30} color="#000" weight={8} />
-          <Text style={[h.logoText, { color: '#000' }]} numberOfLines={1}>RUNE / {section.tab.toUpperCase()}</Text>
+          <Ansuz size={30} color={t.ink} weight={8} />
+          <Text style={[h.logoText, { color: t.ink }]} numberOfLines={1}>RUNE / {section.tab.toUpperCase()}</Text>
         </View>
       ) : (
         <View style={[h.logoBlock, { backgroundColor: t.acc2 }]}>
-          <Text style={[h.logoText, { color: '#000' }]}>RUNE /{'\n'}{section.tab.toUpperCase()}</Text>
+          <Text style={[h.logoText, { color: t.ink }]}>RUNE /{'\n'}{section.tab.toUpperCase()}</Text>
           <View style={h.logoArt}>
-            <Text style={[h.plus, { left: 0, top: 0 }]}>+</Text><Text style={[h.plus, { right: 0, top: 0 }]}>+</Text>
-            <Ansuz size={wide ? 92 : 64} color="#000" />
-            <Text style={[h.plus, { left: 0, bottom: 0 }]}>+</Text><Text style={[h.plus, { right: 0, bottom: 0 }]}>+</Text>
+            <Text style={[h.plus, { left: 0, top: 0, color: t.ink }]}>+</Text><Text style={[h.plus, { right: 0, top: 0, color: t.ink }]}>+</Text>
+            <Ansuz size={wide ? 92 : 64} color={t.ink} />
+            <Text style={[h.plus, { left: 0, bottom: 0, color: t.ink }]}>+</Text><Text style={[h.plus, { right: 0, bottom: 0, color: t.ink }]}>+</Text>
           </View>
         </View>
       )}
@@ -507,7 +506,7 @@ export function Hud() {
               {({ hovered, focused }: any) => {
                 const lit = !active && (hovered || focused);
                 return (
-                  <View style={[h.navItem, compact && { paddingVertical: 6 }, dense && h.navDense, { backgroundColor: active ? t.fg : lit ? '#1C1C22' : t.glass, borderColor: active ? t.fg : t.line }]}>
+                  <View style={[h.navItem, compact && { paddingVertical: 6 }, dense && h.navDense, { backgroundColor: active ? t.fg : lit ? t.hover : t.glass, borderColor: active ? t.fg : t.line }]}>
                     <Text style={[h.navText, dense && h.navTextDense, { color: active ? '#000' : t.fg }]} numberOfLines={1}>{p.label.toUpperCase()}</Text>
                     {active ? <Text style={[h.navText, dense && h.navTextDense, { color: '#000' }]}>→</Text> : null}
                   </View>
@@ -519,7 +518,7 @@ export function Hud() {
       </View>
 
       {dense ? null : <View style={{ gap: 0 }}>
-        <View style={[h.sessionHead, { backgroundColor: t.acc2 }]}><Text style={[h.navText, { color: '#000' }]}>{driving ? 'DRIVING' : live.length ? 'READY' : 'NO SESSION'}</Text></View>
+        <View style={[h.sessionHead, { backgroundColor: t.acc2 }]}><Text style={[h.navText, { color: t.ink }]}>{driving ? 'DRIVING' : live.length ? 'READY' : 'NO SESSION'}</Text></View>
         <View style={[h.sessionBody, { backgroundColor: t.glass }]}>
           <View style={h.sRow}><Icon name="pin" color={gps.ok ? t.acc : t.mute} /><Text style={[h.body, { color: t.fg }]}>{gps.line}</Text></View>
           <View style={h.sRow}><Icon name="boards" color={t.fg} /><Text style={[h.body, { color: t.fg }]}>{live.length} BOARD{live.length === 1 ? '' : 'S'}</Text></View>
@@ -614,7 +613,7 @@ export function Hud() {
     return (
       <Pressable key={s.id} onPress={() => openSection(s.id)} accessibilityRole="tab" accessibilityState={{ selected: active }} style={compact ? { flexGrow: 1 } : undefined}>
         {({ hovered, focused }: any) => (
-          <View style={[h.tab, compact && h.tabCompact, dense && { paddingVertical: 3 }, { backgroundColor: active ? t.fg : hovered || focused ? '#1C1C22' : 'transparent' }]}>
+          <View style={[h.tab, compact && h.tabCompact, dense && { paddingVertical: 3 }, { backgroundColor: active ? t.fg : hovered || focused ? t.hover : 'transparent' }]}>
             <Text style={[h.tabText, compact && { fontSize: 13 }, { color: active ? '#000' : hovered || focused ? t.fg : t.sub }]} numberOfLines={1}>{s.tab.toUpperCase()}</Text>
           </View>
         )}
@@ -628,9 +627,9 @@ export function Hud() {
   );
   const lv = currentLevel(getProfile());
   const levelChip = (
-    <View style={[h.pill, { borderColor: '#3A2A55', backgroundColor: '#1A1226' }]} accessibilityLabel={lv ? `Level ${lv.level}` : 'Level not known yet'}>
+    <View style={[h.pill, { borderColor: t.idBorder, backgroundColor: t.idFill }]} accessibilityLabel={lv ? `Level ${lv.level}` : 'Level not known yet'}>
       <Text style={[h.pillText, { color: t.violet2 }]}>LV {lv ? String(lv.level).padStart(2, '0') : '—'}</Text>
-      <View style={[h.lvBar, { backgroundColor: '#2E2240' }]}><View style={{ width: `${Math.round((lv?.frac ?? 0) * 100)}%`, height: '100%', backgroundColor: t.violet }} /></View>
+      <View style={[h.lvBar, { backgroundColor: t.idTrack }]}><View style={{ width: `${Math.round((lv?.frac ?? 0) * 100)}%`, height: '100%', backgroundColor: t.violet }} /></View>
     </View>
   );
   const runeChip = (
@@ -644,9 +643,9 @@ export function Hud() {
 
   return (
     <View style={[h.fill, { backgroundColor: t.bg }]}>
-      <Image source={BG} resizeMode="cover" style={[StyleSheet.absoluteFill, h.bgImg]} accessibilityIgnoresInvertColors />
-      {/* Inside a section the art steps back behind the pages; home shows it whole. */}
-      {showHome ? null : <View style={[StyleSheet.absoluteFill, { backgroundColor: 'rgba(10,10,12,0.78)' }]} pointerEvents="none" />}
+      {/* The theme's background (stock: the Baph0Mau5 art, regraded for the 2026-12-09 redesign).
+          Inside a section it steps back behind the pages; home shows it whole. */}
+      <Backdrop veiled={!showHome} />
 
       {/* top bar */}
       {compact ? (
@@ -725,7 +724,7 @@ export function Hud() {
               ))}
             </View>
             {Work ? <View style={[h.fill, { minHeight: 0 }]} {...zoneAttr('content')}><Screen><PageGuard key={`${sec}/${current.id}`}><Work /></PageGuard></Screen></View>
-              : <ScrollView style={[h.fill, { borderWidth: 1, borderColor: 'rgba(200,255,46,0.3)' }]}>{right}</ScrollView>}
+              : <ScrollView style={[h.fill, { borderWidth: 1, borderColor: t.accLine }]}>{right}</ScrollView>}
           </View>
         ) : (
         <ScrollView style={h.fill} contentContainerStyle={{ padding: 16, gap: 16 }}>{left}{Work ? <View {...zoneAttr('content')}><PageGuard key={`${sec}/${current.id}`}><Work /></PageGuard></View> : null}{right}</ScrollView>

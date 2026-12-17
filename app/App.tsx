@@ -11,8 +11,11 @@ import { useTheme } from './src/ui';
 import { autoStartDongle } from './src/dongle';
 import { Hud } from './src/hud';
 import { RootGuard } from './src/pageguard';
+import { useThemeVersion } from './src/theme/store';
+import { Flare } from './src/theme/backdrop';
 
 export default function App() {
+  useThemeVersion(); // a new theme re-renders everything (nothing below is memoised)
   const t = useTheme();
   const [fontsLoaded] = useFonts({
     PlexMono: IBMPlexMono_400Regular, PlexMonoMedium: IBMPlexMono_500Medium,
@@ -25,14 +28,15 @@ export default function App() {
 
   // Desktop: thin dark scrollbars instead of Chromium's white ones (lime while dragged/hovered).
   useEffect(() => {
-    if (Platform.OS !== 'web' || typeof document === 'undefined' || document.getElementById('rune-scrollbars')) return;
+    if (Platform.OS !== 'web' || typeof document === 'undefined') return;
+    document.getElementById('rune-scrollbars')?.remove();
     const el = document.createElement('style');
     el.id = 'rune-scrollbars';
     el.textContent = `* { scrollbar-width: thin; scrollbar-color: ${t.mute} transparent; }
 ::-webkit-scrollbar { width: 6px; height: 6px; } ::-webkit-scrollbar-track { background: transparent; }
 ::-webkit-scrollbar-thumb { background: ${t.mute}; } ::-webkit-scrollbar-thumb:hover { background: ${t.acc}; }`;
     document.head.appendChild(el);
-  }, []);
+  }, [t.mute, t.acc]);
 
   if (!fontsLoaded) return <View style={{ flex: 1, backgroundColor: t.bg }} />;
 
@@ -41,6 +45,7 @@ export default function App() {
       <SafeAreaView style={{ flex: 1, backgroundColor: t.bg }} edges={['top', 'left', 'right', 'bottom']}>
         <StatusBar style="light" />
         <RootGuard><Hud /></RootGuard>
+        <Flare />
       </SafeAreaView>
     </SafeAreaProvider>
   );
