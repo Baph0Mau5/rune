@@ -5,13 +5,13 @@
 // art as drawn, a colour, a gradient or your own picture, with a tint and a veil), how solid the
 // panels are, and some flare (scanlines, vignette, grain). What stays: the layout, the type, the
 // sigil and the logo, and that Rune is dark. Themes can be saved, shared as a file and opened again.
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { Body, Check, Col, Heading, HudButton, Panel, Rule, Screen, Tag } from '../hudkit';
 import { MONO, MONO_MED, PIXEL, SANS_BOLD, useTheme } from '../ui';
 import { copyText } from '../setupcmd';
 import { Background, BgKind, checkTheme, derive, fixTheme, hex, inkOn, nudge, parseTheme, PRESETS, Seeds, serializeTheme, STOCK, Theme } from '../theme/palette';
-import { getTheme, removeFromLibrary, resetTheme, saveToLibrary, setTheme, useLibrary, useThemeSpec } from '../theme/store';
+import { getTheme, removeFromLibrary, resetTheme, saveToLibrary, setTheme, themeSaveFailed, useLibrary, useThemeSpec } from '../theme/store';
 import { BackgroundFill } from '../theme/backdrop';
 import { CAN_FILES, choosePicture, chooseThemeFile, saveThemeFile } from '../theme/files';
 
@@ -43,6 +43,7 @@ export function ThemeView() {
   const spec = useThemeSpec();
   const t = useTheme();
   const [undo, setUndo] = useState<Theme[]>([]);
+  const lastEdit = useRef(0);
   const [open, setOpen] = useState<string | null>('accent');
   const [note, setNote] = useState<{ text: string; bad?: boolean } | null>(null);
   const [paste, setPaste] = useState('');
@@ -53,11 +54,13 @@ export function ThemeView() {
   const bad = checks.filter((c) => c.level === 'bad');
 
   const apply = (next: Theme) => {
-    setUndo((u) => [getTheme(), ...u].slice(0, 40));
-    if (!setTheme(next)) setNote({ text: 'Storage is full: this theme shows now but will not be kept. Use a smaller picture, or delete a saved theme.', bad: true });
-    else if (note?.bad) setNote(null);
+    // One undo step per burst of changes (a drag on the colour picker is dozens of them).
+    const now = Date.now();
+    if (now - lastEdit.current > 800) setUndo((u) => [getTheme(), ...u].slice(0, 40));
+    lastEdit.current = now;
+    setTheme(next);
   };
-  const back = () => { const [prev, ...rest] = undo; if (prev) { setTheme(prev); setUndo(rest); } };
+  const back = () => { const [prev, ...rest] = undo; if (prev) { setTheme(prev); setUndo(rest); lastEdit.current = 0; } };
   const use = (x: Theme) => { apply(x); setName(x.name === STOCK.name ? 'My Rune' : x.name); setAuthor(x.author === 'Rune' || x.author === STOCK.author ? '' : x.author); };
   const tell = (text: string, isBad = false) => setNote({ text, bad: isBad });
 
@@ -160,6 +163,7 @@ export function ThemeView() {
             </View>
           )) : <View style={st.check}><Tag kind="lime">READABLE</Tag><Body small mute style={{ flex: 1 }}>Every colour reads on its background.</Body></View>}
           {bad.length ? <HudButton label="Fix it for me" primary onPress={() => apply(fixTheme(spec))} /> : null}
+          {themeSaveFailed() ? <Body small bad>Storage is full: this theme shows now but will not be kept. Use a smaller picture, or delete a saved theme.</Body> : null}
           {note ? <Body small bad={note.bad} good={!note.bad}>{note.text}</Body> : null}
         </Panel>
         <Panel style={{ gap: 8 }}>

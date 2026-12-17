@@ -27,14 +27,30 @@ export const getTheme = () => theme;
 export const getPalette = () => palette;
 export function subscribeTheme(cb: () => void) { listeners.add(cb); return () => { listeners.delete(cb); }; }
 
-/** Use t now; `keep` (default) also stores it for the next start. Returns false if storage is full. */
-export function setTheme(t: Theme, keep = true): boolean {
+// Storing is put off a moment: dragging the colour picker sends many changes a second, and a theme
+// with a picture is half a megabyte of text.
+let saveTimer: ReturnType<typeof setTimeout> | null = null;
+let saveFailed = false;
+function flush() {
+  saveTimer = null;
+  let ok = true;
+  try { if (theme === STOCK) localStorage.removeItem(KEY); else localStorage.setItem(KEY, serializeTheme(theme)); }
+  catch { ok = false; }
+  if (ok !== !saveFailed) { saveFailed = !ok; emit(); }
+}
+// Closing Rune inside that moment still keeps the last change.
+if (typeof window !== 'undefined' && window.addEventListener) window.addEventListener('beforeunload', () => { if (saveTimer) { clearTimeout(saveTimer); flush(); } });
+/** True when the last theme could not be stored (storage full): it shows now but is gone after a restart. */
+export const themeSaveFailed = () => saveFailed;
+
+/** Use t now; `keep` (default) also stores it for the next start. */
+export function setTheme(t: Theme, keep = true) {
   theme = t;
   palette = derive(t);
   emit();
-  if (!keep) return true;
-  try { if (t === STOCK) localStorage.removeItem(KEY); else localStorage.setItem(KEY, serializeTheme(t)); return true; }
-  catch { return false; }
+  if (!keep) return;
+  if (saveTimer) clearTimeout(saveTimer);
+  saveTimer = setTimeout(flush, 300);
 }
 /** Back to Rune as it ships. */
 export const resetTheme = () => setTheme(STOCK);

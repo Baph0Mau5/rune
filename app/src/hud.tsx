@@ -3,7 +3,7 @@
 // right panel (the selected page), bottom bar (keys + status), Baph0Mau5 art behind.
 // Every value shown is real or a dash; nothing here is demo data.
 import React, { useEffect, useRef, useState } from 'react';
-import { Image, Platform, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import { Platform, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import Svg, { Circle, Line, Path, Rect } from 'react-native-svg';
 import { MONO, MONO_BOLD, MONO_MED, PIXEL, SANS_BOLD, useTheme } from './ui';
 import { Home, HomeTag } from './home';
@@ -772,7 +772,6 @@ export function Hud() {
 
 const h = StyleSheet.create({
   fill: { flex: 1 },
-  bgImg: { width: '100%', height: '100%' },
   top: { flexDirection: 'row', alignItems: 'center', gap: 18, paddingHorizontal: 16, paddingVertical: 10 },
   logo: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 8, paddingVertical: 3, borderRadius: 3 },
   logoWord: { fontFamily: PIXEL, fontSize: 18, letterSpacing: 1 },
