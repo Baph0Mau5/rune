@@ -1,0 +1,134 @@
+// The Grimoire Seal, from UMBRAVOX's T-Display coordinator (ui/seal_render.h), redrawn for Rune at any size.
+// Drawn in the device's units (outer ring radius 80) and scaled. An outer double ring with 24 runes of inscription
+// turning one way; a tick ring and the inner ring turning the other; a faint bone {7/2} under a blood {7/3} that
+// brightens toward ember as the core gets busy; an inner ring of 12 runes; an ember core and embers rising from it;
+// a blood glow behind. Each node is a rune in a small circle at one of the heptagram's points, joined to the seal by a
+// line: a report burns it ember, fading to bone; a node quiet for a minute goes ash and its line breaks.
+// Colours come from the theme (ember = accent, blood = identity, bone = text, ash = text toward the ground), so the
+// GRIMOIRE preset gives the T-Display's look and any other theme its own. Web (the desktop app) only; elsewhere the
+// still circle stands in.
+import React, { useState } from 'react';
+import { View } from 'react-native';
+import { useTheme } from '../ui';
+import { mix, rgba } from '../theme/palette';
+import { runeCells, sigilAngle, starPath } from './geometry';
+import { Circle, Contact } from './kit';
+import { useMotion, WEB } from './motion';
+
+const EXTENT = 142; // half the drawing, in seal units: sigils at 128 with radius 11
+const SIG_R = 128, BURN_MS = 1200;
+
+export type SealNode = { key: string; live: boolean; flareAt?: number };
+
+const pol = (r: number, deg: number): [number, number] => {
+  const a = (deg * Math.PI) / 180;
+  return [r * Math.sin(a), -r * Math.cos(a)];
+};
+
+/** Rune i as rects, centred on x,y, `s` units a cell. Colour from `fill` (or currentColor). */
+function rune(i: number, x: number, y: number, s: number, fill: string, key?: React.Key) {
+  return (
+    <g key={key} transform={`translate(${(x - 2.5 * s).toFixed(2)} ${(y - 2.5 * s).toFixed(2)}) scale(${s})`}>
+      {runeCells(i).map(([cx, cy]) => <rect key={`${cx}.${cy}`} x={cx} y={cy} width={1} height={1} fill={fill} />)}
+    </g>
+  );
+}
+
+const svgBox = { position: 'absolute' as const, left: 0, top: 0, width: '100%', height: '100%', overflow: 'visible' as const };
+const VB = `${-EXTENT} ${-EXTENT} ${EXTENT * 2} ${EXTENT * 2}`;
+
+export function Seal({ size, activity = 0, seeking, nodes = [], contacts = [] }: {
+  size: number; activity?: number; seeking?: boolean; nodes?: SealNode[]; contacts?: Contact[];
+}) {
+  const t = useTheme();
+  const motion = useMotion();
+  if (!WEB) return <Circle size={size} faint={seeking} />;
+  const live = motion === 'full' && !seeking;
+  const act = seeking ? 0 : Math.max(0, Math.min(1, activity));
+  const ember = t.acc, bone = t.fg, blood = mix(t.violet, t.bg, 0.3);
+  const ash = mix(t.fg, t.bg, 0.72), dim = mix(t.fg, t.bg, 0.55), disc = mix(t.violet, t.bg, 0.82);
+  const cBone = seeking ? ash : bone, cDimBone = seeking ? ash : mix(ash, bone, 0.6);
+  const cStar = seeking ? ash : mix(ash, blood, 0.43 + act * 0.57);
+  const cStar2 = seeking ? ash : mix(t.bg, bone, 0.27);
+  const cInner = seeking ? ash : mix(ash, blood, 0.63);
+  const cInRune = seeking ? dim : mix(blood, ember, act);
+  const now = Date.now();
+  const shown = nodes.slice(0, 7);
+  return (
+    <View style={{ width: size, height: size }} pointerEvents="none">
+      {/* violet haze, and the blood glow that grows with activity */}
+      {seeking ? null : <div style={{ ...svgBox, borderRadius: '50%', background: `radial-gradient(circle at 50% 50%, ${rgba(blood, 0.1 + act * 0.45)} 0%, ${rgba(blood, 0.05 + act * 0.15)} 40%, transparent 62%)` }} />}
+      <svg viewBox={VB} style={svgBox}>
+        <circle r={80} fill="none" stroke={cBone} strokeWidth={1} />
+        <circle r={78} fill="none" stroke={ash} strokeWidth={0.8} />
+        <circle r={64} fill="none" stroke={ash} strokeWidth={0.8} />
+        <circle r={56} fill="none" stroke={ash} strokeWidth={0.8} />
+        <path d={starPath(54, 0, 0, 2)} fill="none" stroke={cStar2} strokeWidth={0.8} />
+        <path d={starPath(54, 0, 0, 3)} fill="none" stroke={cStar} strokeWidth={1.1} />
+        <circle r={26} fill="none" stroke={cInner} strokeWidth={0.9} />
+        {/* access points: sparks inside the star, ember when just heard, cooling to faint bone */}
+        {contacts.map((p) => {
+          const [x, y] = pol(Math.max(0, Math.min(1, p.r)) * 50, p.a);
+          const fresh = p.age < 3;
+          return <rect key={p.key} x={x - 0.9} y={y - 0.9} width={1.8} height={1.8} fill={fresh ? ember : bone} opacity={fresh ? 1 : Math.max(0.2, 0.7 - (p.age / 60) * 0.5)} />;
+        })}
+        {/* node sigils and their lines */}
+        {shown.map((n, k) => <Sigil key={n.key} k={k} n={n} now={now} seeking={!!seeking} bone={bone} ember={ember} ash={ash} disc={disc} />)}
+        {/* the ember core */}
+        {seeking ? null : <g className={live ? 'rite-candle' : undefined}>
+          {act > 0.16 ? <circle r={2 + act * 6.4 + 3} fill="none" stroke={mix(ash, blood, 0.7)} strokeWidth={0.9} /> : null}
+          <circle r={2 + act * 6.4} fill={mix(blood, ember, act)} />
+        </g>}
+        {live ? <Embers n={Math.round(act * 10)} color={ember} /> : null}
+      </svg>
+      {/* the outer inscription turns one way... */}
+      <div className={live ? 'rite-spin' : undefined} style={{ ...svgBox, ['--rite-d' as any]: `${Math.round(180 - act * 90)}s` }}>
+        <svg viewBox={VB} style={svgBox}>
+          {Array.from({ length: 24 }, (_, i) => { const [x, y] = pol(71, (i * 360) / 24); return rune(i, x, y, 1, seeking ? dim : cBone, i); })}
+        </svg>
+      </div>
+      {/* ...the ticks and the inner runes the other */}
+      <div className={live ? 'rite-spin-r' : undefined} style={{ ...svgBox, ['--rite-d' as any]: `${Math.round(240 - act * 120)}s` }}>
+        <svg viewBox={VB} style={svgBox}>
+          {Array.from({ length: 120 }, (_, i) => {
+            const long = i % 5 === 0, a = (i * 360) / 120;
+            const [x0, y0] = pol(64, a), [x1, y1] = pol(64 - (long ? 6 : 3), a);
+            return <line key={i} x1={x0} y1={y0} x2={x1} y2={y1} stroke={long ? cDimBone : ash} strokeWidth={0.7} />;
+          })}
+          {Array.from({ length: 12 }, (_, i) => { const [x, y] = pol(21, (i * 360) / 12); return rune(i + 4, x, y, 0.9, cInRune, i); })}
+        </svg>
+      </div>
+    </View>
+  );
+}
+
+/** One node: a rune in a small circle at heptagram point k, and its line to the seal. A fresh report burns it. */
+function Sigil({ k, n, now, seeking, bone, ember, ash, disc }: {
+  k: number; n: SealNode; now: number; seeking: boolean; bone: string; ember: string; ash: string; disc: string;
+}) {
+  const a = sigilAngle(k);
+  const [sx, sy] = pol(SIG_R, a), [ax, ay] = pol(SIG_R - 11, a), [bx, by] = pol(80, a);
+  const cold = !n.live || seeking;
+  const burning = !cold && n.flareAt != null && now - n.flareAt < BURN_MS;
+  // The burn's delay is fixed when it mounts (keyed on the report), so a later redraw does not move it.
+  const [delay] = useState(() => (n.flareAt != null ? `${-Math.max(0, now - n.flareAt)}ms` : '0ms'));
+  const body = (
+    <>
+      <line x1={ax} y1={ay} x2={bx} y2={by} stroke="currentColor" strokeWidth={0.9} opacity={cold ? 1 : 0.8} strokeDasharray={!n.live && !seeking ? '3 3' : undefined} />
+      <circle cx={sx} cy={sy} r={10} fill={disc} />
+      <circle cx={sx} cy={sy} r={11} fill="none" stroke="currentColor" strokeWidth={1} />
+      {rune(k * 2, sx, sy, 2, 'currentColor')}
+    </>
+  );
+  if (burning) return <g key={n.flareAt} className="rite-burn" style={{ ['--rite-ember' as any]: ember, ['--rite-bone' as any]: bone, color: bone, animationDelay: delay }}>{body}</g>;
+  return <g style={{ color: cold ? ash : bone }}>{body}</g>;
+}
+
+/** Embers rising from the core: each starts at a random place and time, fixed when it mounts. */
+function Embers({ n, color }: { n: number; color: string }) {
+  return <>{Array.from({ length: n }, (_, i) => <Ember key={i} color={color} />)}</>;
+}
+function Ember({ color }: { color: string }) {
+  const [p] = useState(() => ({ x: (Math.random() - 0.5) * 16, delay: `${-Math.round(Math.random() * 2000)}ms` }));
+  return <rect className="rite-ember" x={p.x} y={-2} width={1.4} height={1.4} fill={color} style={{ animationDelay: p.delay }} />;
+}

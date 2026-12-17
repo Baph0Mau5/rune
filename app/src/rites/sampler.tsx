@@ -3,7 +3,8 @@ import React, { useEffect, useState } from 'react';
 import { Text, View } from 'react-native';
 import { useTheme, MONO_MED, PIXEL } from '../ui';
 import { bssidAngle, rssiRadius } from './geometry';
-import { Candle, Circle, Glyph, RuneText, Ward } from './kit';
+import { Candle, Glyph, RuneText, Ward } from './kit';
+import { Seal } from './seal';
 
 export const SAMPLER = typeof location !== 'undefined' && /[?&]rites=1\b/.test(location.search);
 
@@ -18,7 +19,11 @@ export function RitesSampler() {
   });
   return (
     <View style={{ flex: 1, backgroundColor: t.bg, flexDirection: 'row', padding: 30, gap: 30 }}>
-      <Circle size={460} sweep contacts={contacts} marks={[{ key: 'a', lit: true }, { key: 'b', lit: true }, { key: 'c', lit: false }]} />
+      <Seal size={460} activity={0.8} contacts={contacts} nodes={Array.from({ length: 7 }, (_, k) => ({ key: `n${k}`, live: k !== 4, flareAt: k === n % 7 ? Date.now() : undefined }))} />
+      <View style={{ gap: 20 }}>
+        <Seal size={200} activity={0.1} nodes={[{ key: 'a', live: true }, { key: 'b', live: true }]} />
+        <Seal size={200} seeking nodes={[{ key: 'a', live: true }]} />
+      </View>
       <View style={{ gap: 24, width: 520 }}>
         <Ward run={n} style={{ borderWidth: 1, borderColor: t.line2, backgroundColor: t.glass, padding: 18, gap: 8 }}>
           <RuneText run={n} text="NODE 3 JOINED" style={{ fontFamily: PIXEL, fontSize: 26, color: t.fg }} />

@@ -43,6 +43,10 @@ html[data-rite-hold] [class*="rite-"] { animation-play-state: paused !important;
 .rite-contact { animation: rite-contact 4s linear infinite; }
 @keyframes rite-candle { 0% { opacity: .55; } 13% { opacity: .9; } 21% { opacity: .6; } 38% { opacity: .85; } 52% { opacity: .5; } 67% { opacity: .95; } 81% { opacity: .62; } 100% { opacity: .55; } }
 .rite-candle { animation: rite-candle 5.3s linear infinite; }
+@keyframes rite-burn { from { color: var(--rite-ember); } to { color: var(--rite-bone); } }
+.rite-burn { animation: rite-burn 1.2s ease-out both; }
+@keyframes rite-ember { 0% { transform: translateY(0); opacity: 1; } 100% { transform: translateY(-24px); opacity: 0; } }
+.rite-ember { animation: rite-ember 2s linear infinite; transform-box: fill-box; }
 @keyframes rite-flicker { 0%, 100% { opacity: .5; } 30% { opacity: .75; } 55% { opacity: .42; } 80% { opacity: .68; } }
 .rite-flicker { animation: rite-flicker 7.1s linear infinite; }
 @keyframes rite-ward { 0%, 70% { opacity: 1; } 100% { opacity: 0; } }
