@@ -171,7 +171,7 @@ void battery_get(battery_t *out) {
 }
 
 #elif defined(SIGIL_GAUGE_AXP2101) && defined(SIGIL_I2C_SDA)
-// ---- AXP2101 power chip (Waveshare AMOLED 1.75C): its own fuel gauge on the board's I2C bus ----
+// ---- AXP2101 power chip (Waveshare AMOLED 1.75C, C5 Touch LCD 3.5): its own fuel gauge on the board's I2C bus ----
 // Registers from the AXP2101 datasheet: 0x00 status 1 (bit 3 = battery present), 0x01
 // status 2 (bits 6:5 = 1 charging, 2 discharging), 0x34/0x35 battery voltage (14 bits, mV),
 // 0xA4 battery percent. Only the measurement switches are touched (0x68 bit 0 battery detect,
@@ -187,12 +187,19 @@ static const char *TAG = "battery";
 static i2c_master_dev_handle_t s_axp;
 static portMUX_TYPE s_lock = portMUX_INITIALIZER_UNLOCKED;
 static battery_t s_bat;
-static bool axp_read(uint8_t reg, uint8_t *v) { return i2c_master_transmit_receive(s_axp, &reg, 1, v, 1, 100) == ESP_OK; }
+static bool axp_read(uint8_t reg, uint8_t *v) {
+    if (!board_i2c_lock(1000)) return false;
+    bool ok = i2c_master_transmit_receive(s_axp, &reg, 1, v, 1, 100) == ESP_OK;
+    board_i2c_unlock();
+    return ok;
+}
 static void axp_set_bits(uint8_t reg, uint8_t bits) {
     uint8_t v;
     if (!axp_read(reg, &v) || (v & bits) == bits) return;
     uint8_t w[2] = { reg, (uint8_t)(v | bits) };
+    if (!board_i2c_lock(1000)) return;
     i2c_master_transmit(s_axp, w, 2, 100);
+    board_i2c_unlock();
 }
 static void battery_task(void *arg) {
     (void)arg;
