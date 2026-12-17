@@ -32,6 +32,8 @@
 
 #include "sigil_proto.h"
 #include "nmea.h"
+#include "gps_i2c.h"
+#include "lc76g.h"
 #include "secparse.h"
 #include "display.h"
 #include "storage.h"
@@ -77,6 +79,20 @@
 #define SIGIL_VERSION "0.0"                 // set by CMake from firmware/sigil-sense/VERSION
 #endif
 #define FW_VERSION "sigil-sense/" SIGIL_VERSION
+#ifdef SIGIL_GPS_LC76G
+#define HAS_GPS 1                                // on the I2C bus (gps_i2c.c), not a UART
+#else
+#define HAS_GPS (SIGIL_GPS_RX_PIN >= 0)
+#endif
+
+// An I2C receiver plugs into a header, so it only counts once it has answered.
+static bool gps_fitted(void) {
+#ifdef SIGIL_GPS_LC76G
+    return gps_i2c_present();
+#else
+    return HAS_GPS;
+#endif
+}
 
 static nmea_t s_nmea;
 static sigil_gps_t s_fix;            // most recent GPS fix (valid flag set when usable)
@@ -488,7 +504,7 @@ static const cluster_hooks_t s_cl_hooks = {
     .emit = emit, .get_fix = cl_get_fix, .store_remote = cl_store_remote, .counts = cl_counts,
 };
 
-// ---- GPS UART reader ----
+// ---- GPS reader ----
 // A fix is only used while the receiver keeps confirming it. Without this, losing the fix
 // (indoors, a garage) or the GPS going quiet left the last position marked valid, and every
 // later row was stamped with that old place and time.
@@ -516,7 +532,7 @@ static void clock_from_gps(const sigil_gps_t *g) {
     if (!told) { told = true; ESP_LOGI("clock", "set from GPS: %04d-%02d-%02d %02d:%02d:%02d UTC",
                                        g->year, g->mon, g->day, g->hour, g->min, g->sec); }
 }
-#if SIGIL_GPS_RX_PIN >= 0                        // the reader's helpers: only on boards with a GPS
+#if HAS_GPS                                      // the reader's helpers: only on boards with a GPS
 static int64_t s_fix_us;                         // when the last valid fix arrived
 static bool gps_fix_cb(const sigil_gps_t *g, void *ctx) {
     (void)ctx;
@@ -573,9 +589,71 @@ static void gps_emit_status(const char *ev) {
     emit(line, n);
 }
 
+#if HAS_GPS
+// Text from the receiver, whichever way it came: passed on to the host if asked, then parsed.
+static char s_raw[100]; static size_t s_rawlen;  // current sentence, for passthrough
+static void gps_take(const uint8_t *rx, int n) {
+    for (int i = 0; i < n && s_nmea_pass; i++) {   // raw passthrough: host logs the track
+        if (rx[i] == '\n' || rx[i] == '\r') {
+            if (s_rawlen) { s_raw[s_rawlen] = 0; char l[200]; emit(l, sigil_fmt_nmea(l, sizeof l, s_raw)); s_rawlen = 0; }
+        } else if (s_rawlen < sizeof s_raw - 1) s_raw[s_rawlen++] = (char)rx[i];
+    }
+    nmea_feed(&s_nmea, (const char *)rx, n, gps_fix_cb, NULL);
+}
+// Stops using a fix the receiver no longer confirms.
+static void gps_expire(int64_t now) {
+    bool lost = false;
+    portENTER_CRITICAL(&s_mux);
+    if (s_fix_src == FIX_OWN && s_fix.valid && (!s_nmea.fix.valid || now - s_fix_us > GPS_STALE_US)) {
+        s_fix.valid = false; s_fix.fix = 0; s_fix_src = FIX_NONE; lost = true;
+    }
+    portEXIT_CRITICAL(&s_mux);
+    if (lost) {                                 // tell the host the fix is gone
+        sigil_gps_t g;
+        portENTER_CRITICAL(&s_mux); g = s_fix; portEXIT_CRITICAL(&s_mux);
+        char line[200];
+        emit(line, sigil_fmt_gps(line, sizeof line, &g));
+    }
+}
+#endif
+
+#ifdef SIGIL_GPS_LC76G
+static void emit_info(void);
+// The I2C receiver: no pins or baud rates to search, gps_i2c.c looks for it and reads it.
+static void gps_i2c_loop(void) {
+    static uint8_t rx[LC76G_READ_MAX];
+    unsigned seen = 0;
+    int64_t last_data = 0;
+    bool fitted = false;
+    nmea_init(&s_nmea);
+    for (;;) {
+        if (s_gps_probe) { s_gps_probe = false; gps_i2c_rescan(); }
+        int n = gps_i2c_read(rx, sizeof rx);
+        if (n == LC76G_SKIPPED) { s_nmea.len = 0; s_rawlen = 0; }   // the rest of that sentence is gone
+        if (n > 0) gps_take(rx, n);
+        int64_t now = esp_timer_get_time();
+        if (gps_i2c_present() != fitted) { fitted = !fitted; emit_info(); }   // Rune shows "no GPS on board" from this
+        if (s_nmea.lines != seen) {
+            seen = s_nmea.lines; last_data = now;
+            if (!s_gps_data) { s_gps_data = true; gps_emit_status("found"); }
+        }
+        s_gps_view = nmea_in_view(&s_nmea);
+        if (s_gps_data && now - last_data > GPS_QUIET_MS * 1000LL) {
+            s_gps_data = false;
+            memset(s_nmea.view, 0, sizeof s_nmea.view);
+            gps_emit_status("lost");
+        }
+        gps_expire(now);
+        vTaskDelay(pdMS_TO_TICKS(20));
+    }
+}
+#endif
+
 static void gps_task(void *arg) {
     (void)arg;
-#if SIGIL_GPS_RX_PIN >= 0
+#ifdef SIGIL_GPS_LC76G
+    gps_i2c_loop();
+#elif SIGIL_GPS_RX_PIN >= 0
     int pin = SIGIL_GPS_RX_PIN, baud = s_gps_baud;
     gps_load(&pin, &baud);
     s_gps_rx_pin = pin; s_gps_baud = baud;
@@ -588,7 +666,6 @@ static void gps_task(void *arg) {
     uart_set_pin(SIGIL_GPS_UART, pin == SIGIL_GPS_RX_PIN ? SIGIL_GPS_TX_PIN : -1, pin, -1, -1);
     nmea_init(&s_nmea);
     static uint8_t rx[256];
-    static char raw[100]; size_t rawlen = 0;      // current sentence, for passthrough
     int cur_baud = baud;
     // Search order: every baud on the RX pin, then every baud on the TX pin.
     const int npins = SIGIL_GPS_TX_PIN >= 0 && SIGIL_GPS_TX_PIN != SIGIL_GPS_RX_PIN ? 2 : 1;
@@ -602,12 +679,7 @@ static void gps_task(void *arg) {
             since = esp_timer_get_time(); locked = false;
         }
         int n = uart_read_bytes(SIGIL_GPS_UART, rx, sizeof rx, pdMS_TO_TICKS(200));
-        for (int i = 0; i < n && s_nmea_pass; i++) {   // raw passthrough: host logs the track
-            if (rx[i] == '\n' || rx[i] == '\r') {
-                if (rawlen) { raw[rawlen] = 0; char l[200]; emit(l, sigil_fmt_nmea(l, sizeof l, raw)); rawlen = 0; }
-            } else if (rawlen < sizeof raw - 1) raw[rawlen++] = (char)rx[i];
-        }
-        nmea_feed(&s_nmea, (char *)rx, n, gps_fix_cb, NULL);
+        gps_take(rx, n);
         int64_t now = esp_timer_get_time();
         if (s_nmea.lines != seen) {               // the receiver is talking on this setting
             seen = s_nmea.lines; last_data = now;
@@ -635,18 +707,7 @@ static void gps_task(void *arg) {
             s_gps_rx_pin = pin; s_gps_baud = cur_baud;
             since = now;
         }
-        bool lost = false;
-        portENTER_CRITICAL(&s_mux);
-        if (s_fix_src == FIX_OWN && s_fix.valid && (!s_nmea.fix.valid || now - s_fix_us > GPS_STALE_US)) {
-            s_fix.valid = false; s_fix.fix = 0; s_fix_src = FIX_NONE; lost = true;
-        }
-        portEXIT_CRITICAL(&s_mux);
-        if (lost) {                                 // tell the host the fix is gone
-            sigil_gps_t g;
-            portENTER_CRITICAL(&s_mux); g = s_fix; portEXIT_CRITICAL(&s_mux);
-            char line[200];
-            emit(line, sigil_fmt_gps(line, sizeof line, &g));
-        }
+        gps_expire(now);
     }
 #else
     vTaskDelete(NULL);
@@ -701,11 +762,11 @@ static void apply_cmd(const sigil_cmd_t *c) {
         case SIGIL_CMD_GPSBAUD: s_gps_baud = c->gps_baud; break;
         case SIGIL_CMD_NMEA_PASS: s_nmea_pass = c->on; break;
         case SIGIL_CMD_ID:
-            emit(line, sigil_fmt_hello(line, sizeof line, FW_VERSION, CHIP_NAME, s_band, SIGIL_GPS_RX_PIN >= 0));
+            emit(line, sigil_fmt_hello(line, sizeof line, FW_VERSION, CHIP_NAME, s_band, gps_fitted()));
             return;
         default: return;
     }
-    emit(line, sigil_fmt_hello(line, sizeof line, FW_VERSION, CHIP_NAME, s_band, SIGIL_GPS_RX_PIN >= 0));
+    emit(line, sigil_fmt_hello(line, sizeof line, FW_VERSION, CHIP_NAME, s_band, gps_fitted()));
 }
 
 // SD card state for the host: `sd` (bare word) asks for it; it is also sent with each stat.
@@ -918,7 +979,7 @@ static void emit_info(void) {
     int n = snprintf(line, sizeof line, SIGIL_PREFIX "{\"t\":\"info\",\"board\":\"%s\",\"id\":\"%s\",\"fw\":\"%s\",\"chip\":\"%s\","
         "\"screen\":%s,\"sd\":%s,\"gps\":%s,\"5g\":%s,\"band\":\"%s\",\"role\":\"%s\",\"pair_open\":%s,\"app\":\"%s\",\"ota\":%s" SIGIL_BUNDLE_JSON "}\n",
         SIGIL_BOARD, cl.self_id, FW_VERSION, CHIP_NAME, s_has_screen ? "true" : "false",
-        storage_present() ? "true" : "false", SIGIL_GPS_RX_PIN >= 0 ? "true" : "false", HAS_5GHZ ? "true" : "false",
+        storage_present() ? "true" : "false", gps_fitted() ? "true" : "false", HAS_5GHZ ? "true" : "false",
         band[s_band % 3], role[cl.role % 3], ble_ctl_pairing_open() ? "true" : "false", app_id(), ota_slots() ? "true" : "false");
     emit(line, n);
 }
@@ -1123,7 +1184,7 @@ static void ui_stats(ui_stats_t *u) {
     u->screen = s_screen; u->menu_sel = s_menu_sel;
     storage_status(&u->sd_state, &u->sd_file, &u->sd_rows);
     u->sd_enabled = storage_enabled();
-    u->gps_present = SIGIL_GPS_RX_PIN >= 0 || s_fix_src == FIX_PHONE;
+    u->gps_present = gps_fitted() || s_fix_src == FIX_PHONE;
     u->gps_phone = s_fix_src == FIX_PHONE;
     u->gps_data = s_gps_data || s_fix_src == FIX_PHONE; u->gps_view = s_gps_view;
     upload_status_t up;
@@ -1341,7 +1402,7 @@ static void ui_button(int btn) {
         case UI_MENU_NEWFILE: storage_new_file(); break;
     }
     char line[160];                                 // tell a connected host what changed
-    emit(line, sigil_fmt_hello(line, sizeof line, FW_VERSION, CHIP_NAME, s_band, SIGIL_GPS_RX_PIN >= 0));
+    emit(line, sigil_fmt_hello(line, sizeof line, FW_VERSION, CHIP_NAME, s_band, gps_fitted()));
 }
 
 // Keyboard (T-Deck): keys go to the LoRa chat while one is open; otherwise they drive the
@@ -1483,7 +1544,7 @@ void app_main(void) {
     }
 
     char line[160];
-    emit(line, sigil_fmt_hello(line, sizeof line, FW_VERSION, CHIP_NAME, s_band, SIGIL_GPS_RX_PIN >= 0));
+    emit(line, sigil_fmt_hello(line, sizeof line, FW_VERSION, CHIP_NAME, s_band, gps_fitted()));
 #if defined(SIGIL_I2C_SDA) && defined(SIGIL_I2C_SCL)
     board_i2c_bus();                                // create the shared I2C bus before any task uses it
 #endif
@@ -1527,7 +1588,7 @@ void app_main(void) {
 #if HAS_5GHZ
     caps |= CL_CAP_5G;
 #endif
-    if (SIGIL_GPS_RX_PIN >= 0) caps |= CL_CAP_GPS;
+    if (HAS_GPS) caps |= CL_CAP_GPS;
     cluster_init(&s_cl_hooks, 0x0100, caps);     // fw 1.0
     battery_start();                             // both are no-ops on boards without the parts
     status_led_start(led_state);

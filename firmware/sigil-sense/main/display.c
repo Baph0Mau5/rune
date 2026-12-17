@@ -350,7 +350,10 @@ static i2c_master_dev_handle_t s_exio;
 static uint8_t s_exio_out;
 static bool exio_write(uint8_t reg, uint8_t v) {
     uint8_t b[2] = { reg, v };
-    return s_exio && i2c_master_transmit(s_exio, b, 2, 100) == ESP_OK;
+    if (!s_exio || !board_i2c_lock(1000)) return false;
+    bool ok = i2c_master_transmit(s_exio, b, 2, 100) == ESP_OK;
+    board_i2c_unlock();
+    return ok;
 }
 // Powers the panel and touch controller and pulses both resets (Waveshare's own order).
 static void exio_init(void) {
@@ -697,7 +700,10 @@ static bool touch_poll(void) {
         if (!s_ft) return false;
     }
     uint8_t reg = 0x02, b[5];
-    if (i2c_master_transmit_receive(s_ft, &reg, 1, b, sizeof b, 50) != ESP_OK) return false;
+    if (!board_i2c_lock(30)) return false;                   // the GPS has the bus: the next poll is 25 ms away
+    bool ok = i2c_master_transmit_receive(s_ft, &reg, 1, b, sizeof b, 50) == ESP_OK;
+    board_i2c_unlock();
+    if (!ok) return false;
     int n = b[0] & 0x0F;
     if (n == 0 || n > 2) { down = 0; return false; }
     int rx = ((b[1] & 0x0F) << 8) | b[2], ry = ((b[3] & 0x0F) << 8) | b[4];

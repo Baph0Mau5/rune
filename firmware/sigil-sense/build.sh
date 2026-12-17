@@ -22,7 +22,7 @@ for v in SIGIL_SPI_SCLK SIGIL_SPI_MOSI SIGIL_SPI_MISO SIGIL_TFT_DRIVER SIGIL_TFT
          SIGIL_PCA9555_ADDR SIGIL_PCA_HIGH SIGIL_PCA_LOW SIGIL_SD_MMC_CLK SIGIL_SD_MMC_CMD SIGIL_SD_MMC_D0 \
          SIGIL_LP5814_ADDR SIGIL_TOUCH_SWAP SIGIL_TOUCH_INVX SIGIL_TOUCH_INVY SIGIL_PCA_LCD_RST SIGIL_PCA_TP_RST \
          SIGIL_LORA_SCLK SIGIL_LORA_MOSI SIGIL_LORA_MISO SIGIL_LORA_TCXO_MV SIGIL_BATT_ADS1115 SIGIL_VEXT_PIN SIGIL_LORA_FEM_HELTECV4 \
-         SIGIL_BOOT_OUTS SIGIL_BATT_CTL_PIN SIGIL_BATT_ATTEN_DB SIGIL_BATT_ADC_DIV_MILLI SIGIL_OLED_SSD1306 SIGIL_LORA_ONLY; do
+         SIGIL_BOOT_OUTS SIGIL_BATT_CTL_PIN SIGIL_BATT_ATTEN_DB SIGIL_BATT_ADC_DIV_MILLI SIGIL_OLED_SSD1306 SIGIL_LORA_ONLY SIGIL_GPS_LC76G; do
   extra+=(-D "$v=")
 done
 if [ "$spi" != "-" ]; then
@@ -89,6 +89,7 @@ if [ "$periph" != "-" ] && [ -n "$periph" ]; then
       led=*)            extra+=(-D SIGIL_LED_PIN="${p#led=}") ;;
       i2c=*:*)          v=${p#i2c=}; extra+=(-D SIGIL_I2C_SDA="${v%%:*}" -D SIGIL_I2C_SCL="${v##*:}") ;;
       gauge=max17048)   extra+=(-D SIGIL_GAUGE_MAX17048=1) ;;
+      gps=lc76g)        extra+=(-D SIGIL_GPS_LC76G=1) ;;
       gauge=axp2101)    extra+=(-D SIGIL_GAUGE_AXP2101=1) ;;
       qspi=*:*)         v=${p#qspi=}; extra+=(-D SIGIL_SPI_D2="${v%%:*}" -D SIGIL_SPI_D3="${v##*:}") ;;
       touch=cst9217:*:*) IFS=':' read -r _ ti tr <<< "$p"; extra+=(-D SIGIL_TOUCH_CST9217=1 -D SIGIL_TOUCH_INT="$ti" -D SIGIL_TOUCH_RST="$tr") ;;
