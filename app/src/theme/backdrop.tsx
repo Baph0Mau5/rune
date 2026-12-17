@@ -2,9 +2,10 @@
 // gradient or the user's own picture, a tint over it, and the veil a section draws over it. Plus the
 // "flare" overlays (scanlines, vignette, grain) that sit over everything.
 import React from 'react';
-import { Image, Platform, StyleSheet, View } from 'react-native';
+import { Image, Platform, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
-import type { Background, Effects } from './palette';
+import { ritesOf, type Background, type Effects } from './palette';
+import { Circle } from '../rites/kit';
 import { getPalette, useThemeSpec } from './store';
 
 // The Baph0Mau5 art: as regraded for the 2026-12-09 redesign, and as drawn.
@@ -42,7 +43,18 @@ export function Backdrop({ veiled }: { veiled: boolean }) {
     <>
       <BackgroundFill bg={t.background} />
       {veiled ? <View style={[StyleSheet.absoluteFill, { backgroundColor: getPalette().scrim }]} pointerEvents="none" /> : null}
+      {ritesOf(t).circle ? <BackCircle /> : null}
     </>
+  );
+}
+
+/** The circle rite: UMBRAVOX's figure, large and faint, behind every page (above the background, under the panels). */
+function BackCircle() {
+  const { width, height } = useWindowDimensions();
+  return (
+    <View style={[StyleSheet.absoluteFill, { alignItems: 'center', justifyContent: 'center', opacity: 0.18 }]} pointerEvents="none">
+      <Circle size={Math.round(Math.min(width, height) * 0.9)} />
+    </View>
   );
 }
 

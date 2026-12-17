@@ -12,6 +12,8 @@ import { LevelUp } from './profile/levelup';
 import { Boot, canQuit, quitRune } from './boot';
 import { Backdrop } from './theme/backdrop';
 import { RiteToastHost } from './rites/toasts';
+import { Glyph } from './rites/kit';
+import { GLYPH, glyphFor } from './rites/sections';
 import { ritesOf } from './theme/palette';
 import { getTheme } from './theme/store';
 import { PageGuard } from './pageguard';
@@ -505,6 +507,7 @@ export function Hud() {
 
       <View style={{ gap: 2 }} accessibilityRole="menu">
         {section.pages.map((p) => {
+          const grim = getTheme().frame === 'grimoire';
           const active = p.id === current.id;
           return (
             <Pressable key={p.id} onPress={() => setPage(p.id)} accessibilityRole="menuitem" accessibilityState={{ selected: active }}>
@@ -512,7 +515,10 @@ export function Hud() {
                 const lit = !active && (hovered || focused);
                 return (
                   <View style={[h.navItem, compact && { paddingVertical: 6 }, dense && h.navDense, { backgroundColor: active ? t.fg : lit ? t.hover : t.glass, borderColor: active ? t.fg : t.line }]}>
-                    <Text style={[h.navText, dense && h.navTextDense, { color: active ? '#000' : t.fg }]} numberOfLines={1}>{p.label.toUpperCase()}</Text>
+                    {grim ? <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, flexShrink: 1 }}>
+                      <Glyph i={GLYPH[p.id] ?? glyphFor(p.label)} size={dense ? 8 : 10} color={active ? t.ink : t.violet2} />
+                      <Text style={[h.navText, dense && h.navTextDense, { color: active ? '#000' : t.fg }]} numberOfLines={1}>{p.label.toUpperCase()}</Text>
+                    </View> : <Text style={[h.navText, dense && h.navTextDense, { color: active ? '#000' : t.fg }]} numberOfLines={1}>{p.label.toUpperCase()}</Text>}
                     {active ? <Text style={[h.navText, dense && h.navTextDense, { color: '#000' }]}>→</Text> : null}
                   </View>
                 );

@@ -4,6 +4,7 @@
 // Web only (the desktop app); elsewhere these render their children as they are.
 import React, { useLayoutEffect, useRef } from 'react';
 import { Platform, StyleProp, View, ViewStyle } from 'react-native';
+import { getTheme } from './theme/store';
 
 const WEB = Platform.OS === 'web' && typeof window !== 'undefined';
 const STEP = 1000 / 30;     // one animation step: every other frame at 60 fps
@@ -24,7 +25,7 @@ export function Resolve({ k, group, delay = 0, steps = 5, cell = 10, style, chil
   const ref = useRef<any>(null);
   const last = useRef<{ k: string; group?: string } | null>(null);
   useLayoutEffect(() => {
-    if (!WEB || reduced()) return;
+    if (!WEB || reduced() || getTheme().frame === 'grimoire') return; // the Grimoire frame: windows arrive by a ward instead (hudkit Panel)
     const prev = last.current;
     last.current = { k, group };
     if (prev && prev.k === k) return;

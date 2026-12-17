@@ -2,7 +2,10 @@
 import React, { createContext, isValidElement, useContext } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View, ViewStyle } from 'react-native';
 import { MONO, MONO_MED, PIXEL, useTheme } from './ui';
-import { inkOn } from './theme/palette';
+import { inkOn, rgba, ritesOf } from './theme/palette';
+import { getTheme } from './theme/store';
+import { Glyph, RuneText, Ward } from './rites/kit';
+import { glyphFor } from './rites/sections';
 import { IS_STEAM_DECK, IS_UCONSOLE } from './platform';
 
 // ---------- one-screen pages ----------
@@ -58,6 +61,27 @@ export function Panel({ children, style, tone }: { children: React.ReactNode; st
   const all = React.Children.toArray(children);
   const head = all[0] && isValidElement(all[0]) && all[0].type === Heading ? all[0] : null;
   const rest = head ? all.slice(1) : all;
+  const grim = getTheme().frame === 'grimoire';
+  if (grim) {
+    // The Grimoire frame (UMBRAVOX): no solid title band; a rune and spaced caps over a rule in the tone, corner
+    // marks and an inner border, and the window arrives by a ward when its page opens.
+    const ruleCol = tn ? tn.band : rgba(t.violet, 0.45);
+    const title = head && typeof (head.props as any).children === 'string' ? (head.props as any).children as string : '';
+    return (
+      <Ward lite style={{ flex: 1, minHeight: 0 }} tone={ruleCol}>
+        <View style={[k.win, { backgroundColor: tn ? tn.body : t.glass, borderColor: tn ? tn.border : t.line2 }]}>
+          {head ? <View style={[k.winHead, dense && kd.winHead, k.grimHead, { borderBottomWidth: 1, borderColor: ruleCol }]}>
+            <Glyph i={glyphFor(title)} size={dense ? 8 : 10} color={tn ? tn.band : t.violet2} />
+            <View style={{ flex: 1, minWidth: 0 }}><InTitle.Provider value>{head}</InTitle.Provider></View></View> : null}
+          <WinMode.Provider value={false}>
+            <ScrollView style={{ flex: 1 }} contentContainerStyle={[k.winBody, dense && kd.winBody, style as ViewStyle, { padding: dense ? 8 : 14 }]}>{rest}</ScrollView>
+          </WinMode.Provider>
+          <View pointerEvents="none" style={[k.grimInner, { borderColor: rgba(t.violet, 0.22) }]} />
+          {(['tl', 'tr', 'bl', 'br'] as const).map((c) => <View key={c} pointerEvents="none" style={[k.grimDot, { backgroundColor: t.violet2, [c[0] === 't' ? 'top' : 'bottom']: 2, [c[1] === 'l' ? 'left' : 'right']: 2 }]} />)}
+        </View>
+      </Ward>
+    );
+  }
   return (
     <View style={[k.win, { backgroundColor: tn ? tn.body : t.glass, borderColor: tn ? tn.border : t.line2 }]}>
       {head ? <View style={[k.winHead, dense && kd.winHead, tn ? { backgroundColor: tn.band } : { borderBottomWidth: 1, borderColor: t.line }]}>
@@ -74,7 +98,10 @@ export function Heading({ children }: { children: React.ReactNode }) {
   const title = useContext(InTitle);
   const tone = useContext(ToneCtx);
   const dense = useDense();
-  return <Text style={[k.heading, dense && kd.heading, { color: title ? (tone ? t.tones[tone].ink : t.fg) : t.acc2 }, title && k.winTitle, title && dense && kd.winTitle]} accessibilityRole="header" numberOfLines={title ? 1 : undefined}>{children}</Text>;
+  const st = [k.heading, dense && kd.heading, { color: title ? (tone ? t.tones[tone].ink : t.fg) : t.acc2 }, title && k.winTitle, title && dense && kd.winTitle, title && getTheme().frame === 'grimoire' && k.grimTitle];
+  // The runeText rite: a window's title surfaces out of runes when its page opens.
+  if (title && typeof children === 'string' && ritesOf(getTheme()).runeText) return <RuneText text={children} style={st as any} numberOfLines={1} runeColor={t.violet2} />;
+  return <Text style={st} accessibilityRole="header" numberOfLines={title ? 1 : undefined}>{children}</Text>;
 }
 
 export function Body({ children, mute, bad, good, small, style }: { children: React.ReactNode; mute?: boolean; bad?: boolean; good?: boolean; small?: boolean; style?: object }) {
@@ -191,6 +218,11 @@ export const k = StyleSheet.create({
   box: { width: 20, height: 20, borderWidth: 2, alignItems: 'center', justifyContent: 'center', marginTop: 1 },
   tick: { fontFamily: MONO_MED, fontSize: 13, lineHeight: 15 },
   bar: { height: 14, borderWidth: 2 },
+  // The Grimoire frame
+  grimHead: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  grimTitle: { letterSpacing: 3 },
+  grimInner: { position: 'absolute', left: 3, top: 3, right: 3, bottom: 3, borderWidth: 1 },
+  grimDot: { position: 'absolute', width: 2, height: 2 },
 });
 /** The dense overrides (useDense): the uConsole and other short windows. */
 export const kd = StyleSheet.create({
