@@ -16,7 +16,7 @@
 // Drive › History › Breakdown) plays it again. XP is the profile count taken when the run started
 // against the count after it ended, so it matches Profile > Levels.
 import React, { useEffect, useRef, useState } from 'react';
-import { MONO, MONO_MED, PIXEL, SANS_BOLD, SERIF, useTheme } from '../ui';
+import { MONO, MONO_MED, PIXEL, SANS_BOLD, SERIF, accA, useTheme } from '../ui';
 import { Run, getRuns, runLength, subscribeRuns } from './runs';
 import { KIND_COLOR } from '../map/captures';
 import { KINDS, KindId, kindOf } from '../osint/kinds';
@@ -347,7 +347,7 @@ function Banner({ e, d }: { e: number; d: Debrief }) {
   return div({ position: 'absolute', inset: 0 }, [
     e >= 150 && e < 500 ? div({}, [...reticle('#F4F4F6', 36), box({ width: 4, height: 4, marginLeft: -2, marginTop: -2, background: '#F4F4F6' }, null, 'dot')], 'ret') : null,
     bar ? box({
-      width: w, height: h, marginLeft: -w / 2, marginTop: -h / 2, background: t.acc, boxShadow: '0 0 40px rgba(200,255,46,0.18)',
+      width: w, height: h, marginLeft: -w / 2, marginTop: -h / 2, background: t.acc, boxShadow: `0 0 40px ${accA(0.18)}`,
       opacity: dither ? (e < 5050 ? 0.8 : 0.4) : 1,
       WebkitMaskImage: dither ? 'repeating-conic-gradient(#000 0 25%, transparent 0 50%)' : undefined, WebkitMaskSize: dither ? (e < 5050 ? '4px 4px' : '6px 6px') : undefined,
     } as React.CSSProperties, [

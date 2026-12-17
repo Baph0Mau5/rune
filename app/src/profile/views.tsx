@@ -4,7 +4,7 @@ import React, { useEffect, useState } from 'react';
 import { Image, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { Body, Heading, HudButton, Leader, Panel, Screen, Tag, Title } from '../hudkit';
 import Svg, { Circle, Path, Rect } from 'react-native-svg';
-import { MONO, MONO_MED, PIXEL, SANS_BOLD, useTheme } from '../ui';
+import { MONO, MONO_MED, PIXEL, SANS_BOLD, useTheme, accA } from '../ui';
 import { HIDDEN, usePrivacy } from '../privacy';
 import { BOARD_IDS, knownBoardIds, prettyBoard } from '../boards/names';
 import { BoardArt, equippedTier } from './art';
@@ -315,7 +315,7 @@ export function ProfileUnlocks() {
         <Body mute small>Your boards first. Pick one to dress it.</Body>
         {boards.map((b) => (
           <Pressable key={b} onPress={() => setSel(b)} accessibilityRole="button" accessibilityState={{ selected: b === sel }}
-            style={[v.boardRow, { borderColor: b === sel ? t.acc : 'transparent', backgroundColor: b === sel ? 'rgba(200,255,46,0.1)' : 'transparent' }]}>
+            style={[v.boardRow, { borderColor: b === sel ? t.acc : 'transparent', backgroundColor: b === sel ? accA(0.1) : 'transparent' }]}>
             <BoardArt board={b} tier={equippedTier(b)} width={42} special={specialName(b)} />
             <Text style={[v.small, { color: b === sel ? t.fg : t.mute, flex: 1 }]}>{prettyBoard(b)}</Text>
             {yours.includes(b) ? <Tag kind="lime">YOURS</Tag> : null}

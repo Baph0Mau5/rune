@@ -3,7 +3,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { bestFix } from '../boards/link';
-import { MONO, MONO_MED, MONO_BOLD, useTheme } from '../ui';
+import { MONO, MONO_MED, MONO_BOLD, useTheme, accA } from '../ui';
 import { distM, useUnits } from '../units';
 
 export type Step = { type: 'depart' | 'turn' | 'via' | 'arrive'; mod: string; name: string; text: string; lat: number; lon: number; i: number; at: number };
@@ -115,7 +115,7 @@ export function StepList({ line, steps, max = 400 }: { line: number[]; steps: St
       {rows.map(({ s, k, leg }) => {
         const past = p ? s.at < p.along - 8 : false, here = p?.next === k;
         return (
-          <View key={k} style={[n.row, here && { backgroundColor: 'rgba(200,255,46,0.08)' }]}>
+          <View key={k} style={[n.row, here && { backgroundColor: accA(0.08) }]}>
             <Text style={[n.rowGlyph, { color: here ? t.acc : past ? t.mute : t.fg }]}>{glyphOf(s.mod)}</Text>
             <Text style={[n.rowText, { color: past ? t.mute : t.fg }]} numberOfLines={2}>{s.text}</Text>
             {leg ? <Text style={[n.rowDist, { color: t.mute }]}>{distM(round(leg))}</Text> : null}

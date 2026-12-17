@@ -58,7 +58,7 @@ export function FlareLayer({ fx }: { fx: Effects }) {
   return (
     <View style={[StyleSheet.absoluteFill, { zIndex: 500 }]} pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
       {fx.vignette ? layer({ background: 'radial-gradient(ellipse at center, rgba(0,0,0,0) 55%, rgba(0,0,0,0.55) 100%)' }) : null}
-      {fx.scanlines ? layer({ background: 'repeating-linear-gradient(to bottom, rgba(0,0,0,0.22) 0px, rgba(0,0,0,0.22) 1px, transparent 1px, transparent 3px)' }) : null}
+      {fx.scanlines ? layer({ background: 'repeating-linear-gradient(to bottom, rgba(0,0,0,0.13) 0px, rgba(0,0,0,0.13) 1px, transparent 1px, transparent 3px)' }) : null}
       {fx.grain ? layer({ backgroundImage: GRAIN, opacity: 0.09, mixBlendMode: 'overlay' }) : null}
     </View>
   );

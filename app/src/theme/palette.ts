@@ -42,6 +42,23 @@ export function contrast(a: string, b: string): number {
   const x = lum(a), y = lum(b);
   return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05);
 }
+/** c with its hue turned by h degrees and its lightness moved by l (-1..1), in HSL. */
+export function nudge(c: string, { h = 0, l = 0 }: { h?: number; l?: number }): string {
+  const [r, g, b] = rgbOf(c).map((v) => v / 255);
+  const max = Math.max(r, g, b), min = Math.min(r, g, b), d = max - min;
+  let H = 0, S = 0;
+  const L0 = (max + min) / 2;
+  if (d) {
+    S = d / (1 - Math.abs(2 * L0 - 1));
+    H = max === r ? ((g - b) / d) % 6 : max === g ? (b - r) / d + 2 : (r - g) / d + 4;
+    H *= 60;
+  }
+  H = (((H + h) % 360) + 360) % 360;
+  const L = Math.max(0, Math.min(1, L0 + l));
+  const C = (1 - Math.abs(2 * L - 1)) * S, X = C * (1 - Math.abs(((H / 60) % 2) - 1)), m = L - C / 2;
+  const [a, bb, cc] = H < 60 ? [C, X, 0] : H < 120 ? [X, C, 0] : H < 180 ? [0, C, X] : H < 240 ? [0, X, C] : H < 300 ? [X, 0, C] : [C, 0, X];
+  return toHex([(a + m) * 255, (bb + m) * 255, (cc + m) * 255]).toLowerCase();
+}
 /** Black or white, whichever reads better on c (the text on a lime button, on a violet band). */
 export const inkOn = (c: string) => (contrast('#000', c) >= contrast('#fff', c) ? '#000' : '#fff');
 
@@ -192,7 +209,7 @@ export const PRESETS: Theme[] = [
   preset('Cryo', { bg: '#06090D', text: '#E3EEF2', accent: '#3DF2FF', identity: '#6C8CFF', alert: '#FFB020', error: '#FF3D5A' },
     { kind: 'gradient', from: '#06090D', to: '#0B1F2A', angle: 170, dim: 0.6 }, { effects: { ...FX0, scanlines: true } }),
   preset('Ember', { bg: '#0C0806', text: '#F2E6DE', accent: '#FF5A1F', identity: '#FFB347', alert: '#FFE03D', error: '#FF2D55' },
-    { kind: 'art', tint: '#FF5A1F', tintAmt: 0.18 }, { effects: { ...FX0, vignette: true } }),
+    { kind: 'stock', tint: '#FF5A1F', tintAmt: 0.14 }, { effects: { ...FX0, vignette: true } }),
   preset('Bone', { bg: '#0B0B0A', text: '#EDE8DC', accent: '#EDE8DC', identity: '#B9A27A', alert: '#E0763A', error: '#E0383A' },
     { kind: 'solid', from: '#0B0B0A', dim: 0.4 }, { effects: { ...FX0, grain: true }, glass: 0.94 }),
   preset('Blacklight', { bg: '#07050C', text: '#ECE6FF', accent: '#FF3DF2', identity: '#8B5CFF', alert: '#3DFFB0', error: '#FF4D4D' },
@@ -200,7 +217,7 @@ export const PRESETS: Theme[] = [
   preset('Biohazard', { bg: '#060A06', text: '#E2F0DC', accent: '#7CFF3D', identity: '#FFD23D', alert: '#FF8A1F', error: '#FF2D2D' },
     { kind: 'gradient', from: '#060A06', to: '#132211', angle: 200, dim: 0.65 }, { effects: { ...FX0, grain: true, scanlines: true } }),
   preset('Signal Red', { bg: '#0A0607', text: '#F0E4E4', accent: '#FF2D3D', identity: '#FF8FA0', alert: '#FFC13D', error: '#FFFFFF' },
-    { kind: 'art', tint: '#FF0022', tintAmt: 0.28, dim: 0.84 }, { effects: { ...FX0, vignette: true } }),
+    { kind: 'stock', tint: '#FF0022', tintAmt: 0.2, dim: 0.84 }, { effects: { ...FX0, vignette: true } }),
 ];
 
 // ---------- checks ----------
@@ -227,6 +244,12 @@ export function checkTheme(t: Theme): Check[] {
 }
 function dist(a: string, b: string) { const x = rgbOf(a), y = rgbOf(b); return Math.hypot(x[0] - y[0], x[1] - y[1], x[2] - y[2]); }
 
+/** Raise c's lightness, keeping its hue and saturation, until it reads at `min` on bg. */
+function brighten(c: string, bg: string, min: number): string {
+  let x = c;
+  for (let i = 0; i < 25 && contrast(x, bg) < min; i++) x = nudge(x, { l: 0.04 });
+  return contrast(x, bg) < min ? lift(x, bg, min) : x;
+}
 /** The theme with every 'bad' check repaired (colours lightened until they read). Unchanged if none. */
 export function fixTheme(t: Theme): Theme {
   const bads = checkTheme(t).filter((c) => c.level === 'bad');
@@ -235,7 +258,7 @@ export function fixTheme(t: Theme): Theme {
   const colors = { ...t.colors };
   for (const b of bads) {
     if (b.key === 'text') colors.text = lift(colors.text, p.card, 7);
-    else if (b.key !== 'background' && b.key !== 'bg') colors[b.key] = lift(colors[b.key], p.bg, 3.2);
+    else if (b.key !== 'background' && b.key !== 'bg') colors[b.key] = brighten(colors[b.key], p.bg, 3.2);
   }
   const { pins: _drop, ...rest } = t;
   return { ...rest, colors };

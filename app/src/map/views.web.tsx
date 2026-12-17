@@ -8,7 +8,7 @@ import 'leaflet/dist/leaflet.css';
 import { addBase } from './base.web';
 import { MosaicRoute } from './mosaic.web';
 import { Body, Heading, HudButton, Panel } from '../hudkit';
-import { MONO, useTheme } from '../ui';
+import { MONO, useTheme, accA } from '../ui';
 import { subscribeTrack } from '../drive/track';
 import { CapKind, CaptureState, clearCaptures, getCaptures, KIND_COLOR, KIND_LABEL, MapCapture, subscribeCaptures } from './captures';
 import { DeviceRow, useDevices } from './devices';
@@ -108,7 +108,7 @@ function BigMapInner({ caps, filter, fitKey, onPick }: { caps: CaptureState; fil
     mapRef.current.fitBounds(L.latLngBounds([...marks.current.values()].map((x) => [x.lat, x.lon] as [number, number])).pad(0.15), { maxZoom: 18 });
   }, [fitKey]);
 
-  return <View ref={el} style={{ flex: 1, minHeight: 200, width: '100%', borderWidth: 2, borderColor: 'rgba(200,255,46,0.35)' }} />;
+  return <View ref={el} style={{ flex: 1, minHeight: 200, width: '100%', borderWidth: 2, borderColor: accA(0.35) }} />;
 }
 
 export function MapTab() {

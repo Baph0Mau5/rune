@@ -9,6 +9,7 @@ import 'leaflet/dist/leaflet.css';
 import { addBase } from '../map/base.web';
 import { KIND_COLOR, KINDS, Layers, OsintData } from './store';
 import { MapHidden, usePrivacy } from '../privacy';
+import { accA } from '../ui';
 
 type Props = { data: OsintData | null; layers: Layers; matches: number[]; selected: number | null; sightings: number[]; onSelect: (i: number | null) => void };
 
@@ -261,7 +262,7 @@ function OsintMapInner(p: Props) {
     }
   }, [p.selected]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  return <View ref={el} style={{ flex: 1, minHeight: 80, borderWidth: 2, borderColor: 'rgba(200,255,46,0.35)' }} />;
+  return <View ref={el} style={{ flex: 1, minHeight: 80, borderWidth: 2, borderColor: accA(0.35) }} />;
 }
 
 // Privacy mode (privacy.tsx) covers the map.

@@ -6,11 +6,13 @@ import { Loader } from './motion';
 // panels on ink, acid lime for actions, violet for identity and level, flame orange for alerts.
 // Always dark. The colours now come from the theme (Settings > Theme, src/theme/): stock is Rune's
 // shipped palette to the hex (STOCK in src/theme/palette.ts); a user theme changes the seeds.
-import type { Palette } from './theme/palette';
+import { Palette, rgba } from './theme/palette';
 import { getPalette } from './theme/store';
 export type Theme = Palette;
 /** The palette in use. A plain read, not a hook: App.tsx re-renders everything when the theme changes. */
 export const useTheme = (): Theme => getPalette();
+/** The theme's accent at an alpha (was a fixed 'rgba(200,255,46,a)' lime). */
+export const accA = (a: number) => rgba(getPalette().acc, a);
 
 // The sigil. A stain of corruption on the HUD.
 export const GLYPH = '⛧'; // ⛧

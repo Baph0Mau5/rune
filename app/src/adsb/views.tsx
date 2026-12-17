@@ -2,7 +2,7 @@
 import React, { useEffect, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { Body, Col, Heading, HudButton, Leader, Panel, Screen, Tag } from '../hudkit';
-import { MONO, MONO_MED, useTheme } from '../ui';
+import { MONO, MONO_MED, useTheme, accA } from '../ui';
 import { AdsbState, adsbSupported, altText, getAdsb, label, onMap, runAdsb, startAdsbFeed, subscribeAdsb, typeText, uploadAdsb } from './store';
 import { setSdrRole, useSdrRole } from '../radios/sdrrole';
 import { SetupCommand } from '../setupcmd';
@@ -98,7 +98,7 @@ export function AdsbView() {
         <Heading>{`AIRCRAFT · ${s.aircraft.length} HEARD · ${positioned} ON THE MAP`}</Heading>
         {s.aircraft.length === 0 ? <Body mute>{st?.running ? 'Listening… aircraft show up here as they are heard.' : 'Press Start to listen.'}</Body> : null}
         {s.aircraft.map((a) => (
-          <View key={a.hex} style={[v.ac, { borderColor: a.emergency ? t.bad : onMap(a) ? 'rgba(200,255,46,0.35)' : 'rgba(255,255,255,0.08)' }]}>
+          <View key={a.hex} style={[v.ac, { borderColor: a.emergency ? t.bad : onMap(a) ? accA(0.35) : 'rgba(255,255,255,0.08)' }]}>
             <View style={v.head}>
               <Text style={[v.call, { color: t.fg }]}>{label(a)}</Text>
               <Text style={[v.line, { color: t.mute }]}>{a.hex}{a.reg && a.flight ? ` · ${a.reg}` : ''}</Text>

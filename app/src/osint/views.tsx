@@ -3,7 +3,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { Body, Cell, Col, Heading, HudButton, Leader, Panel, Screen } from '../hudkit';
-import { MONO, MONO_MED, useTheme } from '../ui';
+import { MONO, MONO_MED, useTheme, accA } from '../ui';
 import { OsintMap } from './map';
 import { SUS, suspiciousAt } from './suspicious';
 import { addWatch, removeWatch, watchKey } from '../alerts/store';
@@ -49,7 +49,7 @@ function Toolbar({ s }: { s: OsintState }) {
       </View>
       <View style={v.searchRow}>
         <TextInput value={q} onChangeText={onChange} placeholder="Search a signal: MAC / BSSID, SSID, Sub-GHz protocol or ID, LoRa node"
-          placeholderTextColor={t.mute} style={[v.search, { color: t.fg, borderColor: s.query ? t.acc : 'rgba(200,255,46,0.35)' }]} />
+          placeholderTextColor={t.mute} style={[v.search, { color: t.fg, borderColor: s.query ? t.acc : accA(0.35) }]} />
         {q ? <HudButton label="Clear" onPress={() => { onChange(''); search(''); select(null); }} /> : null}
       </View>
     </View>

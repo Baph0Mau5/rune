@@ -99,3 +99,17 @@ test('parseTheme rejects junk and cleans what it keeps', () => {
   assert.equal(r.theme.background.kind, 'stock');           // only data: images are kept
   assert.ok(r.theme.glass <= 0.98);
 });
+
+test('nudge turns the hue and changes lightness', async () => {
+  const { nudge } = await import('./palette.ts');
+  assert.equal(nudge('#ff0000', { h: 120 }), '#00ff00');
+  assert.equal(nudge('#ff0000', { h: -120 }), '#0000ff');
+  assert.ok(lum(nudge('#808080', { l: 0.1 })) > lum('#808080'));
+  assert.equal(nudge('#ffffff', { l: 0.2 }), '#ffffff'); // clamps
+});
+
+test('fixTheme keeps a fixed colour vivid (same hue, not greyed)', () => {
+  const fixed = fixTheme({ ...STOCK, colors: { ...STOCK.colors, accent: '#273500' } });
+  const [r, g, b] = hex(fixed.colors.accent);
+  assert.ok(g > r && g - b > 80, `accent ${fixed.colors.accent} lost its green`);
+});

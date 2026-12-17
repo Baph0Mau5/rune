@@ -11,6 +11,7 @@ import { Resolve } from './motion';
 import { LevelUp } from './profile/levelup';
 import { Boot, canQuit, quitRune } from './boot';
 import { Backdrop } from './theme/backdrop';
+import { getTheme } from './theme/store';
 import { PageGuard } from './pageguard';
 import { useRuns } from './devices/views';
 import { useAlerts } from './alerts/views';
@@ -43,6 +44,7 @@ import { startTrack } from './drive/track';
 import { DevicesView, RunsView } from './devices/views';
 import { StreetsView } from './streets/views';
 import { UnitsView } from './settings/units';
+import { ThemeView } from './settings/theme';
 import { PrivacyView } from './settings/privacy';
 import { ExitView } from './settings/exit';
 import { HIDDEN, getPrivacy, togglePrivacy, usePrivacy } from './privacy';
@@ -134,11 +136,12 @@ export const SECTIONS: Section[] = [
     { id: 'releases', label: 'Releases', text: 'What the public flasher site offers.' },
     { id: 'other', label: 'Other firmware', text: 'Official flashers for the other firmware Rune works with.' },
   ] },
-  { id: 'settings', tab: 'Settings', line: 'Updates · Units · Sound · Privacy · Logs · Uploads · Exit', text: 'How Rune behaves.', pages: [
-    overview('Updates, API keys, units, sound, privacy, where logs go, and uploads.'),
+  { id: 'settings', tab: 'Settings', line: 'Updates · Units · Theme · Sound · Privacy · Logs · Uploads · Exit', text: 'How Rune behaves.', pages: [
+    overview('Updates, API keys, units, your theme, sound, privacy, where logs go, and uploads.'),
     { id: 'updates', label: 'Updates', text: 'Check for a newer Rune and install it from here: the right download for this system, checked and installed, then Rune restarts.' },
     { id: 'keys', label: 'API Keys', text: 'Keys for WiGLE, WDGWars, WarDrift, DroneMapper and Rune updates (GitHub), and your own endpoints. Kept in the system keyring, never in plain files.' },
     { id: 'units', label: 'Units', text: 'Metric or imperial for distances, speeds and heights.' },
+    { id: 'theme', label: 'Theme', text: 'Make Rune yours: its colours, the background (Rune\'s art, a colour, a gradient or your own picture) and some flare. Save themes and share them as a file.' },
     { id: 'sound', label: 'Sound', text: 'Rune\'s sound cues (alerts, mesh messages, drive start and end, uploads), their volume, and this computer\'s speaker and volume.' },
     { id: 'privacy', label: 'Privacy', text: 'Privacy mode: hide maps, GPS coordinates, MAC addresses and network names on screen (P).' },
     { id: 'storage', label: 'Log storage', text: 'Where Rune keeps its logs: Documents, another folder, or a USB drive or SD card. What each kind of log takes and the space left.' },
@@ -186,7 +189,7 @@ function statusRows(id: SectionId, f: FlashState, l: LinkState, lr: LoraState, r
       else rows.push(['Board', 'none connected']);
       return rows;
     }
-    case 'settings': return [['Units', getUnits() === 'imperial' ? 'imperial (mi, mph, ft)' : 'metric (km, km/h, m)'], ['Auto-upload', '—'], ['Log folder', '—']];
+    case 'settings': return [['Units', getUnits() === 'imperial' ? 'imperial (mi, mph, ft)' : 'metric (km, km/h, m)'], ['Theme', getTheme().name], ['Auto-upload', '—'], ['Log folder', '—']];
     default: return [];
   }
 }
@@ -353,7 +356,7 @@ const WORK: Partial<Record<SectionId, Record<string, React.ComponentType | undef
   osint: { overview: OsintView, trends: TrendsView, suspicious: SuspiciousView, avicide: AvicideView, alerts: AlertListView, sources: OsintSourcesView, uploads: UploadsView, mesh: MeshView, spectrum: SpectrumView },
   map: { overview: MapTab },
   profile: { overview: ProfileOverview, stats: ProfileStats, levels: ProfileLevels, unlocks: ProfileUnlocks },
-  settings: { updates: UpdatesView, keys: ApiKeysView, units: UnitsView, sound: SoundView, privacy: PrivacyView, storage: StorageView, uploads: UploadSettingsView, exit: ExitView },
+  settings: { updates: UpdatesView, keys: ApiKeysView, units: UnitsView, theme: ThemeView, sound: SoundView, privacy: PrivacyView, storage: StorageView, uploads: UploadSettingsView, exit: ExitView },
   rig: { overview: RigOverview, wifi: WifiBtView, link: LinkView, biscuit: BiscuitView, umbravox: UmbravoxView, mochinet: MochiNetView, subghz: SubGhzView, adsb: AdsbView, lora: LoraView, channels: ChannelsView },
 };
 
