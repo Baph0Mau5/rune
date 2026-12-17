@@ -7,7 +7,7 @@
 // Colours come from the theme (ember = accent, blood = identity, bone = text, ash = text toward the ground), so the
 // GRIMOIRE preset gives the T-Display's look and any other theme its own. Web (the desktop app) only; elsewhere the
 // still circle stands in.
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { View } from 'react-native';
 import { useTheme } from '../ui';
 import { mix, rgba } from '../theme/palette';
@@ -82,13 +82,13 @@ export function Seal({ size, activity = 0, seeking, nodes = [], contacts = [] }:
         {live ? <Embers n={Math.round(act * 10)} color={ember} /> : null}
       </svg>
       {/* the outer inscription turns one way... */}
-      <div className={live ? 'rite-spin' : undefined} style={{ ...svgBox, ['--rite-d' as any]: `${Math.round(180 - act * 90)}s` }}>
+      <Turning on={live} base={180} rate={180 / (180 - act * 90)}>
         <svg viewBox={VB} style={svgBox}>
           {Array.from({ length: 24 }, (_, i) => { const [x, y] = pol(71, (i * 360) / 24); return rune(i, x, y, 1, seeking ? dim : cBone, i); })}
         </svg>
-      </div>
+      </Turning>
       {/* ...the ticks and the inner runes the other */}
-      <div className={live ? 'rite-spin-r' : undefined} style={{ ...svgBox, ['--rite-d' as any]: `${Math.round(240 - act * 120)}s` }}>
+      <Turning on={live} reverse base={240} rate={240 / (240 - act * 120)}>
         <svg viewBox={VB} style={svgBox}>
           {Array.from({ length: 120 }, (_, i) => {
             const long = i % 5 === 0, a = (i * 360) / 120;
@@ -97,7 +97,7 @@ export function Seal({ size, activity = 0, seeking, nodes = [], contacts = [] }:
           })}
           {Array.from({ length: 12 }, (_, i) => { const [x, y] = pol(21, (i * 360) / 12); return rune(i + 4, x, y, 0.9, cInRune, i); })}
         </svg>
-      </div>
+      </Turning>
     </View>
   );
 }
@@ -110,8 +110,6 @@ function Sigil({ k, n, now, seeking, bone, ember, ash, disc }: {
   const [sx, sy] = pol(SIG_R, a), [ax, ay] = pol(SIG_R - 11, a), [bx, by] = pol(80, a);
   const cold = !n.live || seeking;
   const burning = !cold && n.flareAt != null && now - n.flareAt < BURN_MS;
-  // The burn's delay is fixed when it mounts (keyed on the report), so a later redraw does not move it.
-  const [delay] = useState(() => (n.flareAt != null ? `${-Math.max(0, now - n.flareAt)}ms` : '0ms'));
   const body = (
     <>
       <line x1={ax} y1={ay} x2={bx} y2={by} stroke="currentColor" strokeWidth={0.9} opacity={cold ? 1 : 0.8} strokeDasharray={!n.live && !seeking ? '3 3' : undefined} />
@@ -120,8 +118,25 @@ function Sigil({ k, n, now, seeking, bone, ember, ash, disc }: {
       {rune(k * 2, sx, sy, 2, 'currentColor')}
     </>
   );
-  if (burning) return <g key={n.flareAt} className="rite-burn" style={{ ['--rite-ember' as any]: ember, ['--rite-bone' as any]: bone, color: bone, animationDelay: delay }}>{body}</g>;
+  if (burning) return <Burn key={n.flareAt} at={n.flareAt!} now={now} ember={ember} bone={bone}>{body}</Burn>;
   return <g style={{ color: cold ? ash : bone }}>{body}</g>;
+}
+
+/** One burn, for one report: keyed on the report's time, so each report mounts a new one, whose delay (how far into
+ * the 1.2 s burn it already is) is fixed then and not moved by later redraws. */
+function Burn({ at, now, ember, bone, children }: { at: number; now: number; ember: string; bone: string; children: React.ReactNode }) {
+  const [delay] = useState(() => `${-Math.max(0, now - at)}ms`);
+  return <g data-flare={at} className="rite-burn" style={{ ['--rite-ember' as any]: ember, ['--rite-bone' as any]: bone, color: bone, animationDelay: delay }}>{children}</g>;
+}
+
+/** A turning ring. Its CSS duration never changes (changing it would make a running animation jump); the speed
+ * follows activity through the animation's playback rate, which keeps its place. */
+function Turning({ on, reverse, base, rate, children }: { on: boolean; reverse?: boolean; base: number; rate: number; children: React.ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    for (const a of ref.current?.getAnimations?.() ?? []) a.updatePlaybackRate(rate);
+  }, [rate, on]);
+  return <div ref={ref} className={on ? (reverse ? 'rite-spin-r' : 'rite-spin') : undefined} style={{ ...svgBox, ['--rite-d' as any]: `${base}s` }}>{children}</div>;
 }
 
 /** Embers rising from the core: each starts at a random place and time, fixed when it mounts. */
