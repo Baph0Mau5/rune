@@ -457,6 +457,23 @@ int main(void) {
     // Overflow safety: tiny buffer must fail cleanly, not corrupt memory.
     char tiny[8];
     CHECK(sigil_fmt_wifi(tiny, sizeof tiny, "AA:BB:CC:DD:EE:FF", "toolong", 6, -57, "WPA2", &g) == -1, "overflow -> -1");
+    {   // At every size, a line either fits or fails, and nothing past the buffer is touched.
+        char room[512], want[512];
+        for (int ble = 0; ble < 2; ble++) {
+            int full = ble ? sigil_fmt_ble(want, sizeof want, "02:00:00:00:00:01", "a tag", -60, "random", &g)
+                           : sigil_fmt_wifi(want, sizeof want, "02:00:00:00:00:01", "a net", 6, -57, "WPA2", &g);
+            bool past = false, wrong = full <= 0;
+            for (size_t cap = 0; cap <= (size_t)full + 1; cap++) {
+                memset(room, 0x5A, sizeof room);
+                int n = ble ? sigil_fmt_ble(room, cap, "02:00:00:00:00:01", "a tag", -60, "random", &g)
+                            : sigil_fmt_wifi(room, cap, "02:00:00:00:00:01", "a net", 6, -57, "WPA2", &g);
+                for (size_t i = cap; i < sizeof room; i++) past |= room[i] != 0x5A;
+                wrong |= cap <= (size_t)full ? n != -1 : n != full || strcmp(room, want) != 0;
+            }
+            CHECK(!past, ble ? "ble line stays in its buffer" : "wifi line stays in its buffer");
+            CHECK(!wrong, ble ? "ble line fits or fails" : "wifi line fits or fails");
+        }
+    }
 
     // ---- command parsing ----
     sigil_cmd_t c;
