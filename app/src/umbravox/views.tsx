@@ -24,12 +24,12 @@ const STATUS_TEXT: Record<string, string> = {
   off: 'not connected', connecting: 'connecting…', pairing: 'pairing…', connected: 'connected', lost: 'link lost', reconnecting: 'reconnecting…', waiting: 'not in range', error: 'error',
 };
 const n0 = (v?: number) => (v == null ? '—' : Math.round(v).toLocaleString());
-const isUmbravox = (b: { bmfr?: string; maker?: string; name?: string }) => b.bmfr === 'Umbravox' || b.maker === 'Umbravox' || /^Umbravox/i.test(b.name ?? '');
+export const isUmbravox = (b: { bmfr?: string; maker?: string; name?: string }) => b.bmfr === 'Umbravox' || b.maker === 'Umbravox' || /^Umbravox/i.test(b.name ?? '');
 
 // An UMBRAVOX on the Sigil protocol: its info says so. Not connected yet, a scan result named UMBRAVOX-XXXX
 // is one (case-sensitive on purpose: the older WarDriveGo mode is "Umbravox-XXXXXX" and takes the GhostLink path).
 // Until its first info line arrives (connecting, pairing, or info never comes) the card is known by the name the scan gave it.
-const isSigilUmbravox = (b: BoardLive) => b.kind !== 'biscuit' && (String(b.info?.fw ?? '').startsWith('umbravox/') || /^UMBRAVOX-/.test(b.name));
+export const isSigilUmbravox = (b: BoardLive) => b.kind !== 'biscuit' && (String(b.info?.fw ?? '').startsWith('umbravox/') || /^UMBRAVOX-/.test(b.name));
 const ago = (sec: number) => (sec < 60 ? `${sec}s ago` : sec < 3600 ? `${Math.floor(sec / 60)}m ago` : `${Math.floor(sec / 3600)}h ago`);
 
 type Row = { address: string; name: string; mode: string; status: string; board?: BoardLive };

@@ -6,6 +6,9 @@ import { Body, Check, Heading, HudButton, Panel, Rule, Screen } from '../hudkit'
 import { MONO, MONO_BOLD, MONO_MED, useTheme } from '../ui';
 import { CapKind, KIND_COLOR, KIND_LABEL } from '../map/captures';
 import { distM, useUnits } from '../units';
+import { getTheme } from '../theme/store';
+import { ritesOf } from '../theme/palette';
+import { RuneText, Ward } from '../rites/kit';
 import { AlertsState, addWatch, compass, dismissAlert, getAlerts, LiveAlert, removeWatch, subscribeAlerts, updateWatch } from './store';
 
 export function useAlerts(): AlertsState {
@@ -37,14 +40,15 @@ function Toast({ a, onMap }: { a: LiveAlert; onMap: () => void }) {
   const fresh = Date.now() - a.lastAt < 15000;
   // The arrow points to it: relative to the way you are driving when that is known (up = ahead), else up = north.
   const rel = a.est && Number.isFinite(a.est.bearing) ? a.est.bearing - (a.est.heading ?? 0) : null;
-  return (
+  const wards = ritesOf(getTheme()).wards; // the UMBRAVOX rite: the card materialises and its name surfaces out of runes
+  const card = (
     <View style={[x.toast, { borderColor: fresh ? ALERT : t.line }]} accessibilityRole="alert">
       <View style={x.head}>
         <Text style={[x.headText, { color: '#000' }]}>ALERT · {KIND_LABEL[a.kind].toUpperCase()}</Text>
         <Pressable onPress={() => dismissAlert(a.key)} accessibilityRole="button" accessibilityLabel="Dismiss"><Text style={[x.headText, { color: '#000' }]}>✕</Text></Pressable>
       </View>
       <View style={{ padding: 12, gap: 6 }}>
-        <Text style={[x.name, { color: t.fg }]} numberOfLines={2}>{a.name}</Text>
+        {wards ? <RuneText run={a.key} text={a.name} style={[x.name, { color: t.fg }]} runeColor={ALERT} numberOfLines={2} /> : <Text style={[x.name, { color: t.fg }]} numberOfLines={2}>{a.name}</Text>}
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
           {rel != null ? <Arrow deg={rel} color={ALERT} /> : <View style={[x.noArrow, { borderColor: t.mute }]}><Text style={[x.small, { color: t.mute }]}>?</Text></View>}
           <View style={{ flex: 1, gap: 2 }}>
@@ -61,6 +65,7 @@ function Toast({ a, onMap }: { a: LiveAlert; onMap: () => void }) {
       </View>
     </View>
   );
+  return wards ? <Ward run={a.key} tone={ALERT}>{card}</Ward> : card;
 }
 /** Pop-ups over every page: the newest three alerts not dismissed. */
 export function AlertToasts({ onMap }: { onMap: () => void }) {

@@ -11,6 +11,8 @@ import { Resolve } from './motion';
 import { LevelUp } from './profile/levelup';
 import { Boot, canQuit, quitRune } from './boot';
 import { Backdrop } from './theme/backdrop';
+import { RiteToastHost } from './rites/toasts';
+import { ritesOf } from './theme/palette';
 import { getTheme } from './theme/store';
 import { PageGuard } from './pageguard';
 import { useRuns } from './devices/views';
@@ -765,6 +767,7 @@ export function Hud() {
       {booting ? null : <PageGuard quiet><LevelUp /></PageGuard>}
       {booting ? null : <PageGuard quiet><DebriefHost /></PageGuard>}
       {booting ? null : <PageGuard quiet><ThreatHost /></PageGuard>}
+      {booting ? null : <PageGuard quiet><RiteToastHost show={ritesOf(getTheme()).wards || (sec === 'rig' && current.id === 'umbravox')} /></PageGuard>}
       {booting ? <Boot boards={live.length} version={VERSION} onContinue={() => setBooting(false)} /> : null}
     </View>
   );
