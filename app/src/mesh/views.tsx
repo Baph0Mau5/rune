@@ -5,7 +5,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { Body, Check, Col, Heading, HudButton, Leader, Panel, Rule, Screen, Tag, useDense } from '../hudkit';
-import { MONO, MONO_MED, useTheme } from '../ui';
+import { MONO, MONO_MED, useTheme, accA } from '../ui';
 import { HIDDEN, usePrivacy } from '../privacy';
 import { getLora, loraLive, runLora, subscribeLora } from '../lora/store';
 import { MeshChannel, MeshMsg, Protocol, chanKey, meshBridge, meshClear, meshRead, meshSend, meshSet, randomKey, useMesh } from './store';
@@ -19,7 +19,7 @@ function Chip({ label, on, onPress, disabled }: { label: string; on: boolean; on
   const t = useTheme();
   return (
     <Pressable onPress={onPress} disabled={disabled} accessibilityRole="button" accessibilityState={{ selected: on, disabled }}
-      style={({ focused, hovered }: any) => [v.chip, { opacity: disabled ? 0.4 : 1, borderColor: on ? t.acc : t.line, backgroundColor: on ? t.acc : hovered || focused ? 'rgba(200,255,46,0.12)' : 'transparent' }]}>
+      style={({ focused, hovered }: any) => [v.chip, { opacity: disabled ? 0.4 : 1, borderColor: on ? t.acc : t.line, backgroundColor: on ? t.acc : hovered || focused ? accA(0.12) : 'transparent' }]}>
       <Text style={[v.chipText, { color: on ? '#000' : t.fg }]}>{label}</Text>
     </Pressable>
   );
@@ -101,7 +101,7 @@ export function MeshView() {
                   const n = unread(p, ch.name);
                   return (
                     <Pressable key={ch.name} onPress={() => { setSel({ p, c: ch.name }); setErr(null); }} accessibilityRole="button" accessibilityState={{ selected: on }}
-                      style={({ hovered, focused }: any) => [v.chan, { borderColor: on ? t.acc : t.line, backgroundColor: on ? 'rgba(200,255,46,0.14)' : hovered || focused ? 'rgba(200,255,46,0.07)' : 'transparent' }]}>
+                      style={({ hovered, focused }: any) => [v.chan, { borderColor: on ? t.acc : t.line, backgroundColor: on ? accA(0.14) : hovered || focused ? accA(0.07) : 'transparent' }]}>
                       <Text style={[v.chanName, { color: on ? t.acc : t.fg }]} numberOfLines={1}>{ch.name}</Text>
                       {ch.builtin ? <Text style={[v.meta, { color: t.mute }]}>default</Text> : ch.hashtag ? <Text style={[v.meta, { color: t.mute }]}>hashtag</Text> : ch.key ? <Text style={[v.meta, { color: t.mute }]}>private</Text> : <Text style={[v.meta, { color: t.mute }]}>old</Text>}
                       {n ? <Tag kind="pink">{String(n)}</Tag> : null}

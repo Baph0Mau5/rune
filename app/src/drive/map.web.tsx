@@ -16,6 +16,7 @@ import { PLAN_COLOR, subscribeStreets } from '../streets/store';
 import { subscribeAlerts } from '../alerts/store';
 import { MapHidden, usePrivacy } from '../privacy';
 import { textTip } from '../maptext';
+import { accA } from '../ui';
 
 // An aircraft: a plane pointing up, turned to its track (ADS-B purple, as on the SIGINT map).
 const PLANE = '<svg viewBox="0 0 24 24" width="22" height="22"><path fill="#b18cff" stroke="#000" stroke-width="1" d="M12 1.5c.9 0 1.4 1 1.4 2.2v5.6l8.1 4.6v2l-8.1-2.4v5l2.3 1.7v1.6L12 20.9l-3.7.9v-1.6l2.3-1.7v-5l-8.1 2.4v-2l8.1-4.6V3.7c0-1.2.5-2.2 1.4-2.2z"/></svg>';
@@ -169,7 +170,7 @@ function LiveMapInner({ height = 460, fill = false, bare = false }: { height?: n
   const recentre = () => { followRef.current = true; setFollow(true); };
   return (
     <View style={fill ? { flex: 1, minHeight: 0, gap: 6 } : { gap: 8 }}>
-      <View ref={el} style={[fill ? { flex: 1, minHeight: 60 } : { height }, { width: '100%', borderWidth: 2, borderColor: 'rgba(200,255,46,0.35)' }]} />
+      <View ref={el} style={[fill ? { flex: 1, minHeight: 60 } : { height }, { width: '100%', borderWidth: 2, borderColor: accA(0.35) }]} />
       {bare ? null : <View style={[{ flexDirection: 'row', flexWrap: fill ? 'nowrap' : 'wrap', gap: 10, alignItems: 'center' }, fill && { backgroundColor: 'rgba(10,10,13,0.94)', paddingRight: 8 }]}>
         <HudButton primary={!follow} label={follow ? 'Following' : 'Follow me'} onPress={recentre} />
         <HudButton label="Clear map" onPress={() => clearTrack()} />

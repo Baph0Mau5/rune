@@ -37,8 +37,8 @@ export function Home({ sections, sel, onSel, onOpen, onStart, tags, link, runs, 
     const day = new Date(last.started).toLocaleDateString([], { month: 'short', day: 'numeric' });
     return `Last drive ${day} · ${sum('wifi')} APs · ${sum('ble')} BLE`;
   })() : 'No drives yet';
-  const tone = (x: HomeTag['tone']) => (x === 'lime' ? { bg: t.acc, fg: '#000', border: t.acc }
-    : x === 'alert' ? { bg: t.alert, fg: '#000', border: t.alert } : { bg: 'transparent', fg: t.violet2, border: '#5A3E85' });
+  const tone = (x: HomeTag['tone']) => (x === 'lime' ? { bg: t.acc, fg: t.ink, border: t.acc }
+    : x === 'alert' ? { bg: t.alert, fg: t.tones.alert.ink, border: t.alert } : { bg: 'transparent', fg: t.violet2, border: t.idBorder });
 
   return (
     <View style={s.fill}>
@@ -58,7 +58,7 @@ export function Home({ sections, sel, onSel, onOpen, onStart, tags, link, runs, 
               <Pressable onPress={() => onOpen(sec.id)} onHoverIn={() => onSel(i)} onFocus={() => onSel(i)}
                 accessibilityRole="menuitem" accessibilityState={{ selected: active }} accessibilityLabel={sec.tab}>
                 {({ hovered }: any) => (
-                  <View style={[s.item, { backgroundColor: active ? t.fg : hovered ? '#1C1C22' : 'transparent' }]}>
+                  <View style={[s.item, { backgroundColor: active ? t.fg : hovered ? t.hover : 'transparent' }]}>
                     <View style={[s.pip, active ? { backgroundColor: '#000' } : { borderWidth: 1, borderColor: '#6A6A75' }]} />
                     <Text style={[s.itemText, { color: active ? '#000' : t.fg }]} numberOfLines={1}>{sec.tab.toUpperCase()}</Text>
                     <View style={s.fill} />
@@ -76,9 +76,9 @@ export function Home({ sections, sel, onSel, onOpen, onStart, tags, link, runs, 
         <View style={{ width: 250, gap: 6 }}>
           <Pressable onPress={onStart} accessibilityRole="button" accessibilityLabel={driving ? 'Open the live drive' : 'Start drive'}>
             {({ hovered, pressed }: any) => (
-              <View style={[s.start, { backgroundColor: pressed ? 'transparent' : hovered ? '#E4FF8A' : t.acc, borderColor: t.acc }]}>
-                <View style={[s.sq, { backgroundColor: pressed ? t.acc : '#000' }]} />
-                <Text style={[s.startText, { color: pressed ? t.acc : '#000' }]}>{driving ? 'LIVE DRIVE' : 'START DRIVE'}</Text>
+              <View style={[s.start, { backgroundColor: pressed ? 'transparent' : hovered ? t.accHover : t.acc, borderColor: t.acc }]}>
+                <View style={[s.sq, { backgroundColor: pressed ? t.acc : t.ink }]} />
+                <Text style={[s.startText, { color: pressed ? t.acc : t.ink }]}>{driving ? 'LIVE DRIVE' : 'START DRIVE'}</Text>
               </View>
             )}
           </Pressable>

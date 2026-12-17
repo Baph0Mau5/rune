@@ -2,7 +2,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { Body, Heading, HudButton, Panel } from '../hudkit';
-import { MONO, MONO_MED, useTheme } from '../ui';
+import { MONO, MONO_MED, useTheme, accA } from '../ui';
 import { bestFix, connected, LOCAL_GPS_NAME, startDrive, stopDrive, subghzCommand } from '../boards/link';
 import { useCapture } from '../local/views';
 import { captureRunning, runCapture } from '../local/capture';
@@ -40,8 +40,8 @@ const ago = (at: number) => { const s = Math.max(0, Math.round((Date.now() - at)
 function Win({ title, count, flex, children }: { title: string; count?: string; flex: number; children: React.ReactNode }) {
   const t = useTheme();
   return (
-    <View style={[v.win, { flex, borderColor: 'rgba(200,255,46,0.3)', backgroundColor: t.glass }]}>
-      <View style={[v.winHead, { backgroundColor: 'rgba(200,255,46,0.12)' }]}>
+    <View style={[v.win, { flex, borderColor: accA(0.3), backgroundColor: t.glass }]}>
+      <View style={[v.winHead, { backgroundColor: accA(0.12) }]}>
         <Text style={[v.winTitle, { color: t.acc2 }]} numberOfLines={1}>{title}</Text>
         {count ? <Text style={[v.winCount, { color: t.fg }]} numberOfLines={1}>{count}</Text> : null}
       </View>
@@ -199,6 +199,7 @@ function Tile({ label, value, sub, on }: { label: string; value: string; sub: st
 
 export function DriveLive() {
   useUnits();
+  const t = useTheme();
   const { width } = useWindowDimensions();
   const l = useLink();
   const g = useSubGhz();
@@ -241,8 +242,8 @@ export function DriveLive() {
 
   if (width >= 700) { // desktop windows, including one tiled at half a screen (the HUD gives it the space)
     const chip = (label: string, value: string, on: boolean) => (
-      <View key={label} style={[v.chip, { borderColor: on ? 'rgba(200,255,46,0.6)' : 'rgba(255,255,255,0.1)' }]}>
-        <Text style={[v.label, { color: on ? '#C8FF2E' : '#7b8190' }]}>{label}</Text>
+      <View key={label} style={[v.chip, { borderColor: on ? t.accLine : 'rgba(255,255,255,0.1)' }]}>
+        <Text style={[v.label, { color: on ? t.acc : t.mute }]}>{label}</Text>
         <Text style={[v.chipValue, { color: '#e9ecef' }]} numberOfLines={1}>{value}</Text>
       </View>
     );

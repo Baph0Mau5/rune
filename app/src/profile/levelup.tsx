@@ -79,7 +79,7 @@ export function Celebration({ from, to, onDone }: { from: number; to: number; on
               <Text style={{ fontFamily: MONO_MED, fontSize: 10, letterSpacing: 2, color: '#000' }}>{`LV ${to}`}</Text>
             </View>
             <View style={{ padding: 14, flexDirection: 'row', gap: 14, alignItems: 'center' }}>
-              <View style={{ width: 64, height: 64, borderWidth: 2, borderColor: t.acc, backgroundColor: '#0A0A0C', alignItems: 'center', justifyContent: 'center' }}>
+              <View style={{ width: 64, height: 64, borderWidth: 2, borderColor: t.acc, backgroundColor: t.bg, alignItems: 'center', justifyContent: 'center' }}>
                 <Text style={{ fontFamily: PIXEL, fontSize: 22, color: t.acc }}>{to}</Text>
               </View>
               <View style={{ flex: 1, gap: 4 }}>

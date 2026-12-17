@@ -4,7 +4,7 @@
 import React, { useEffect, useState } from 'react';
 import { Linking, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { Body, Heading, HudButton, Panel, Screen, Tag, useDense } from '../hudkit';
-import { MONO, MONO_MED, useTheme } from '../ui';
+import { MONO, MONO_MED, useTheme, accA } from '../ui';
 import { AddKeysFromPhone } from './portal';
 
 type Slot = { id: string; name: string; site?: string; sends: string; fields: Record<string, string | null>; url?: string; header?: string; builtin: boolean };
@@ -29,7 +29,7 @@ const HEADER: Record<string, string> = { 'x-api-key': 'X-API-Key header', bearer
 function Input({ value, onChange, placeholder, secret }: { value: string; onChange: (v: string) => void; placeholder: string; secret?: boolean }) {
   const t = useTheme();
   return <TextInput value={value} onChangeText={onChange} placeholder={placeholder} placeholderTextColor={t.mute} secureTextEntry={secret}
-    autoCapitalize="none" autoCorrect={false} style={[v.input, { color: t.fg, borderColor: 'rgba(200,255,46,0.35)' }]} />;
+    autoCapitalize="none" autoCorrect={false} style={[v.input, { color: t.fg, borderColor: accA(0.35) }]} />;
 }
 
 function Choice({ options, value, onChange }: { options: Record<string, string>; value: string; onChange: (v: string) => void }) {
@@ -38,7 +38,7 @@ function Choice({ options, value, onChange }: { options: Record<string, string>;
     <View style={v.row}>
       {Object.entries(options).map(([k, label]) => (
         <Pressable key={k} onPress={() => onChange(k)} accessibilityRole="radio" accessibilityState={{ checked: value === k }}
-          style={[v.choice, { borderColor: value === k ? t.acc : 'rgba(255,255,255,0.15)', backgroundColor: value === k ? 'rgba(200,255,46,0.12)' : 'transparent' }]}>
+          style={[v.choice, { borderColor: value === k ? t.acc : 'rgba(255,255,255,0.15)', backgroundColor: value === k ? accA(0.12) : 'transparent' }]}>
           <Text style={[v.choiceText, { color: value === k ? t.fg : t.mute }]}>{label}</Text>
         </Pressable>
       ))}
@@ -196,7 +196,7 @@ export function ApiKeysView() {
         {adding ? <NewEndpoint onDone={(l) => { if (l) setSlots(l); setAdding(false); }} /> : (
           <Pressable onPress={() => setAdding(true)} accessibilityRole="button" accessibilityLabel="Add an endpoint">
             {({ hovered }: any) => (
-              <View style={[v.plus, { borderColor: hovered ? t.acc : 'rgba(200,255,46,0.35)' }]}>
+              <View style={[v.plus, { borderColor: hovered ? t.acc : accA(0.35) }]}>
                 <Text style={[v.plusText, { color: t.acc }]}>+</Text>
                 <Text style={[v.label, { color: t.fg }]}>ADD AN ENDPOINT</Text>
               </View>

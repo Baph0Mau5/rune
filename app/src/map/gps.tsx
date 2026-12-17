@@ -4,7 +4,7 @@
 import React, { useEffect, useState } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Body, Heading, Panel, Tag } from '../hudkit';
-import { MONO, MONO_MED, useTheme } from '../ui';
+import { MONO, MONO_MED, useTheme, accA } from '../ui';
 import { bestFix, connected, LOCAL_GPS_NAME } from '../boards/link';
 import { useLink } from '../boards/views';
 import type { BoardLive } from '../boards/types';
@@ -74,7 +74,7 @@ export function GpsColumn({ compact }: { compact?: boolean }) {
         {out.length === 0 ? <Text style={[c.line, { color: t.mute }]}>No GPS source</Text> : out.slice(0, compact ? 3 : 5).map((s) => (
           <View key={s.key} style={{ gap: 1 }}>
             <View style={c.row}>
-              <View style={[c.dot, { backgroundColor: s.inUse ? t.acc : s.state === 'fix' ? 'rgba(200,255,46,0.45)' : s.state === 'search' ? t.acc2 : t.mute }]} />
+              <View style={[c.dot, { backgroundColor: s.inUse ? t.acc : s.state === 'fix' ? accA(0.45) : s.state === 'search' ? t.acc2 : t.mute }]} />
               <Text style={[c.name, { color: t.fg }]} numberOfLines={1}>{s.name}</Text>
               <Text style={[c.tag, { color: s.inUse ? t.acc : t.mute }]}>{s.inUse ? 'IN USE' : s.state === 'fix' ? 'FIX' : s.state === 'search' ? 'SEARCH' : 'NO DATA'}</Text>
             </View>
@@ -98,7 +98,7 @@ export function GpsSources() {
       <Body mute small>{fix ? `Rune uses ${fix.from === LOCAL_GPS_NAME ? 'this computer' : fix.from}: one source at a time, this computer first, then the freshest board.` : 'No position yet: captures are counted but not mapped.'}</Body>
       <ScrollView style={{ flex: 1 }} contentContainerStyle={{ gap: 8, paddingBottom: 8 }}>
         {out.length === 0 ? <Body mute>No GPS anywhere: no gpsd on this computer and no connected board with a GPS.</Body> : out.map((s) => (
-          <View key={s.key} style={[v.card, { borderColor: s.inUse ? t.acc : s.state === 'fix' ? 'rgba(200,255,46,0.4)' : t.line }]}>
+          <View key={s.key} style={[v.card, { borderColor: s.inUse ? t.acc : s.state === 'fix' ? accA(0.4) : t.line }]}>
             <View style={v.head}>
               <Text style={[v.title, { color: t.fg }]} numberOfLines={1}>{s.name}</Text>
               <Tag kind={s.inUse ? 'lime' : s.state === 'fix' ? 'plain' : 'pink'}>{s.inUse ? 'IN USE' : s.state === 'fix' ? 'FIX' : s.state === 'search' ? 'SEARCHING' : 'NO DATA'}</Tag>

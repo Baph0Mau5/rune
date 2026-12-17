@@ -4,7 +4,7 @@
 import React, { useState } from 'react';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { Bar, Body, Col, Heading, HudButton, Leader, Panel, Rule, Screen, Tag, useDense } from '../hudkit';
-import { MONO, MONO_MED, useTheme } from '../ui';
+import { MONO, MONO_MED, useTheme, accA } from '../ui';
 import { Mode, Saved, runSpectrum, setSpectrum, useSpectrum, bridge } from './store';
 import { Waterfall } from './waterfall';
 
@@ -41,7 +41,7 @@ function Chip({ label, on, onPress }: { label: string; on: boolean; onPress: () 
   const t = useTheme();
   return (
     <Pressable onPress={onPress} accessibilityRole="button" accessibilityState={{ selected: on }}
-      style={({ focused, hovered }: any) => [v.chip, { borderColor: on ? t.acc : t.line, backgroundColor: on ? t.acc : hovered || focused ? 'rgba(200,255,46,0.12)' : 'transparent' }]}>
+      style={({ focused, hovered }: any) => [v.chip, { borderColor: on ? t.acc : t.line, backgroundColor: on ? t.acc : hovered || focused ? accA(0.12) : 'transparent' }]}>
       <Text style={[v.chipText, { color: on ? '#000' : t.fg }]}>{label}</Text>
     </Pressable>
   );

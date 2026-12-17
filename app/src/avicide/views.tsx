@@ -4,7 +4,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Image, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { Body, Cell, Col, Heading, HudButton, Leader, Panel, Rule, Screen, Title } from '../hudkit';
-import { MONO, MONO_BOLD, MONO_MED, PIXEL, SANS_BOLD, useTheme } from '../ui';
+import { MONO, MONO_BOLD, MONO_MED, PIXEL, SANS_BOLD, useTheme, accA } from '../ui';
 import { distKm, distM, useUnits } from '../units';
 import { NextTurn } from '../nav/directions';
 import { loadOsint, osintSupported } from '../osint/store';
@@ -29,7 +29,7 @@ const kb = (n: number) => `${Math.round(n / 1024)} KB`;
 function Photo({ file, size = 120 }: { file: string; size?: number }) {
   const [uri, setUri] = useState<string | null>(null);
   useEffect(() => { let on = true; photoUrl(file).then((u) => on && setUri(u)).catch(() => {}); return () => { on = false; }; }, [file]);
-  return uri ? <Image source={{ uri }} style={{ width: size, height: size * 0.75, borderWidth: 1, borderColor: '#C8FF2E' }} resizeMode="cover" /> : <View style={{ width: size, height: size * 0.75, backgroundColor: '#111' }} />;
+  return uri ? <Image source={{ uri }} style={{ width: size, height: size * 0.75, borderWidth: 1, borderColor: useTheme().acc }} resizeMode="cover" /> : <View style={{ width: size, height: size * 0.75, backgroundColor: '#111' }} />;
 }
 
 /** The phone: join the hotspot, open the page, send the photo. */
@@ -154,8 +154,8 @@ function Records({ records }: { records: Record<string, CamRecord> }) {
       <Heading>{`SETTLED · ${list.filter((r) => r.status === 'confirmed').length} CONFIRMED · ${list.filter((r) => r.status === 'flagged').length} FALSE FLAGS`}</Heading>
       {list.length === 0 ? <Body mute>Nothing settled yet.</Body> : list.slice(0, 200).map((r) => (
         <Pressable key={r.key} onPress={() => setOpen(open === r.key ? null : r.key)} accessibilityRole="button">
-          <View style={[v.row, { borderColor: r.status === 'confirmed' ? 'rgba(200,255,46,0.5)' : 'rgba(255,255,255,0.1)' }]}>
-            <Text style={[v.line, { color: t.fg }]} numberOfLines={1}><Text style={{ color: r.status === 'confirmed' ? '#C8FF2E' : t.mute }}>{r.status === 'confirmed' ? 'CONFIRMED ' : 'FALSE FLAG '}</Text>{r.vendor}: {r.name || r.id}</Text>
+          <View style={[v.row, { borderColor: r.status === 'confirmed' ? accA(0.5) : 'rgba(255,255,255,0.1)' }]}>
+            <Text style={[v.line, { color: t.fg }]} numberOfLines={1}><Text style={{ color: r.status === 'confirmed' ? t.acc : t.mute }}>{r.status === 'confirmed' ? 'CONFIRMED ' : 'FALSE FLAG '}</Text>{r.vendor}: {r.name || r.id}</Text>
             <Text style={[v.line, { color: t.mute }]} numberOfLines={1}>{r.id} · {day(r.at)}{r.photos.length ? ` · ${r.photos.length} photo${r.photos.length === 1 ? '' : 's'}` : ''}{r.seenAfter ? ' · heard again since' : ''}{r.note ? ` · ${r.note}` : ''}</Text>
             {open === r.key ? (
               <View style={{ gap: 6, marginTop: 6 }}>

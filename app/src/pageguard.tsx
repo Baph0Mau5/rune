@@ -3,7 +3,7 @@
 // The menus and keys keep working; going to another page (a new key) tries again.
 import React from 'react';
 import { Text, View } from 'react-native';
-import { MONO, MONO_MED } from './ui';
+import { MONO, MONO_MED, useTheme } from './ui';
 
 const said = (e: any) => (e && (e.stack || e.message)) || String(e);
 
@@ -48,7 +48,7 @@ export class RootGuard extends React.Component<{ children: React.ReactNode }, { 
     const e = this.state.error;
     if (!e) return <React.Fragment key={this.state.n}>{this.props.children}</React.Fragment>;
     return (
-      <View style={{ flex: 1, padding: 18, gap: 6, backgroundColor: '#0A0A0C', justifyContent: 'center' }}>
+      <View style={{ flex: 1, padding: 18, gap: 6, backgroundColor: useTheme().bg, justifyContent: 'center' }}>
         <Text style={{ fontFamily: MONO_MED, fontSize: 11, letterSpacing: 2, color: '#ff246e' }}>RUNE HIT AN ERROR, REDRAWING</Text>
         <Text style={{ fontFamily: MONO, fontSize: 12, color: '#E9E7EF' }}>{String(e.message || e)}</Text>
         <Text style={{ fontFamily: MONO, fontSize: 11, color: '#8C8A96' }}>Capture keeps running. The screen comes back in a moment.</Text>

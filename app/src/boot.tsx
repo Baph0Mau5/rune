@@ -15,7 +15,7 @@ function addStyle() {
   if (styled || !WEB) return;
   styled = true;
   const s = document.createElement('style');
-  s.textContent = `@keyframes rune-b-ramp{from{background:#000}to{background:#C8FF2E}}
+  s.textContent = `@keyframes rune-b-ramp{from{background:#000}to{background:var(--rune-acc)}}
 @keyframes rune-b-beam{from{clip-path:inset(0 50% 0 50%)}to{clip-path:inset(0 0 0 0)}}
 @keyframes rune-b-chroma{from{opacity:.85}to{opacity:0}}
 @keyframes rune-b-show{from{opacity:1}to{opacity:1}}
@@ -44,22 +44,22 @@ export function Boot({ boards, version, onContinue }: { boards: number; version:
       style={[StyleSheet.absoluteFill, { backgroundColor: '#000', flexDirection: 'row', zIndex: 200 }]}>
       {/* the lime panel */}
       <View style={{ width: panelW, height: '100%', zIndex: 2 }}>
-        {div({ position: 'absolute', inset: 0, background: t.acc, ...anim('rune-b-ramp 830ms cubic-bezier(.2,.7,.2,1) 150ms both') })}
-        <Text style={[s.rune]}>RUNE</Text>
-        <Text style={[s.tagline]}>WARDRIVING // SIGIL</Text>
+        {div({ position: 'absolute', inset: 0, background: t.acc, ['--rune-acc' as any]: t.acc, ...anim('rune-b-ramp 830ms cubic-bezier(.2,.7,.2,1) 150ms both') })}
+        <Text style={[s.rune, { color: t.ink }]}>RUNE</Text>
+        <Text style={[s.tagline, { color: t.ink }]}>WARDRIVING // SIGIL</Text>
         <View style={s.cross} accessibilityElementsHidden>
-          <View style={{ position: 'absolute', left: 8, top: 8, width: 9, height: 9, borderWidth: 1, borderColor: '#000' }} />
-          <View style={{ position: 'absolute', left: 12, top: 0, width: 1, height: 25, backgroundColor: '#000' }} />
-          <View style={{ position: 'absolute', left: 0, top: 12, width: 25, height: 1, backgroundColor: '#000' }} />
+          <View style={{ position: 'absolute', left: 8, top: 8, width: 9, height: 9, borderWidth: 1, borderColor: t.ink }} />
+          <View style={{ position: 'absolute', left: 12, top: 0, width: 1, height: 25, backgroundColor: t.ink }} />
+          <View style={{ position: 'absolute', left: 0, top: 12, width: 25, height: 1, backgroundColor: t.ink }} />
         </View>
         <View style={s.foot}>
           {div({ opacity: still ? 1 : 0, ...anim('rune-b-show 1ms 1600ms forwards, rune-b-pulse 2s steps(8,end) 1600ms infinite') },
-            <Text style={s.press}>PRESS ENTER TO CONTINUE</Text>)}
+            <Text style={[s.press, { color: t.ink }]}>PRESS ENTER TO CONTINUE</Text>)}
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-            <View style={{ flexDirection: 'row', gap: 1 }}>{[2, 1, 3, 1, 2, 1, 3].map((w, i) => <View key={i} style={{ width: w, height: 10, backgroundColor: '#000' }} />)}</View>
-            <Text style={s.small}>{`v${version} · ${boards} BOARD${boards === 1 ? '' : 'S'} CONNECTED`}</Text>
+            <View style={{ flexDirection: 'row', gap: 1 }}>{[2, 1, 3, 1, 2, 1, 3].map((w, i) => <View key={i} style={{ width: w, height: 10, backgroundColor: t.ink }} />)}</View>
+            <Text style={[s.small, { color: t.ink }]}>{`v${version} · ${boards} BOARD${boards === 1 ? '' : 'S'} CONNECTED`}</Text>
           </View>
-          {canQuit() ? <Text style={[s.small, { marginTop: 10 }]}>■  ESC  QUIT TO DESKTOP</Text> : null}
+          {canQuit() ? <Text style={[s.small, { marginTop: 10, color: t.ink }]}>■  ESC  QUIT TO DESKTOP</Text> : null}
         </View>
         <View style={[s.notch, { borderColor: t.acc }]}><View style={{ width: 8, height: 8, backgroundColor: t.acc }} /></View>
       </View>

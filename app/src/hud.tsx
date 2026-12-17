@@ -3,13 +3,19 @@
 // right panel (the selected page), bottom bar (keys + status), Baph0Mau5 art behind.
 // Every value shown is real or a dash; nothing here is demo data.
 import React, { useEffect, useRef, useState } from 'react';
-import { Image, Platform, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import { Platform, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import Svg, { Circle, Line, Path, Rect } from 'react-native-svg';
 import { MONO, MONO_BOLD, MONO_MED, PIXEL, SANS_BOLD, useTheme } from './ui';
 import { Home, HomeTag } from './home';
 import { Resolve } from './motion';
 import { LevelUp } from './profile/levelup';
 import { Boot, canQuit, quitRune } from './boot';
+import { Backdrop } from './theme/backdrop';
+import { RiteToastHost } from './rites/toasts';
+import { Sigil } from './rites/kit';
+import { GLYPH, glyphFor } from './rites/sections';
+import { ritesOf } from './theme/palette';
+import { getTheme } from './theme/store';
 import { PageGuard } from './pageguard';
 import { useRuns } from './devices/views';
 import { useAlerts } from './alerts/views';
@@ -42,6 +48,7 @@ import { startTrack } from './drive/track';
 import { DevicesView, RunsView } from './devices/views';
 import { StreetsView } from './streets/views';
 import { UnitsView } from './settings/units';
+import { ThemeView } from './settings/theme';
 import { PrivacyView } from './settings/privacy';
 import { ExitView } from './settings/exit';
 import { HIDDEN, getPrivacy, togglePrivacy, usePrivacy } from './privacy';
@@ -75,8 +82,6 @@ export const VERSION: string = (typeof window !== 'undefined' && (window as any)
   || require('../app.json').expo.version;
 // react-native-web renders dataSet as data-* attributes; keypad.ts finds zones by data-zone.
 const zoneAttr = (id: string) => ({ dataSet: { zone: id } }) as object;
-// The Baph0Mau5 art, regraded for the 2026-12-09 redesign (indigo, violet and lime; dark on the left for the menu).
-const BG = require('../assets/rune-menu-background-graded.jpg');
 
 // ---------- sections ----------
 
@@ -135,11 +140,12 @@ export const SECTIONS: Section[] = [
     { id: 'releases', label: 'Releases', text: 'What the public flasher site offers.' },
     { id: 'other', label: 'Other firmware', text: 'Official flashers for the other firmware Rune works with.' },
   ] },
-  { id: 'settings', tab: 'Settings', line: 'Updates · Units · Sound · Privacy · Logs · Uploads · Exit', text: 'How Rune behaves.', pages: [
-    overview('Updates, API keys, units, sound, privacy, where logs go, and uploads.'),
+  { id: 'settings', tab: 'Settings', line: 'Updates · Units · Theme · Sound · Privacy · Logs · Uploads · Exit', text: 'How Rune behaves.', pages: [
+    overview('Updates, API keys, units, your theme, sound, privacy, where logs go, and uploads.'),
     { id: 'updates', label: 'Updates', text: 'Check for a newer Rune and install it from here: the right download for this system, checked and installed, then Rune restarts.' },
     { id: 'keys', label: 'API Keys', text: 'Keys for WiGLE, WDGWars, WarDrift, DroneMapper and Rune updates (GitHub), and your own endpoints. Kept in the system keyring, never in plain files.' },
     { id: 'units', label: 'Units', text: 'Metric or imperial for distances, speeds and heights.' },
+    { id: 'theme', label: 'Theme', text: 'Make Rune yours: its colours, the background (Rune\'s art, a colour, a gradient or your own picture) and some flare. Save themes and share them as a file.' },
     { id: 'sound', label: 'Sound', text: 'Rune\'s sound cues (alerts, mesh messages, drive start and end, uploads), their volume, and this computer\'s speaker and volume.' },
     { id: 'privacy', label: 'Privacy', text: 'Privacy mode: hide maps, GPS coordinates, MAC addresses and network names on screen (P).' },
     { id: 'storage', label: 'Log storage', text: 'Where Rune keeps its logs: Documents, another folder, or a USB drive or SD card. What each kind of log takes and the space left.' },
@@ -187,7 +193,7 @@ function statusRows(id: SectionId, f: FlashState, l: LinkState, lr: LoraState, r
       else rows.push(['Board', 'none connected']);
       return rows;
     }
-    case 'settings': return [['Units', getUnits() === 'imperial' ? 'imperial (mi, mph, ft)' : 'metric (km, km/h, m)'], ['Auto-upload', '—'], ['Log folder', '—']];
+    case 'settings': return [['Units', getUnits() === 'imperial' ? 'imperial (mi, mph, ft)' : 'metric (km, km/h, m)'], ['Theme', getTheme().name], ['Auto-upload', '—'], ['Log folder', '—']];
     default: return [];
   }
 }
@@ -320,8 +326,8 @@ function Cta({ label, arrow, primary, onPress }: { label: string; arrow: string;
     <Pressable accessibilityRole="button" onPress={onPress}>
       {({ hovered, focused, pressed }: any) => {
         const lit = hovered || focused;
-        const bg = primary ? (lit ? '#E4FF8A' : t.acc) : lit ? t.hi : t.chip;
-        const fg = primary || lit ? '#000' : t.fg;
+        const bg = primary ? (lit ? t.accHover : t.acc) : lit ? t.hi : t.chip;
+        const fg = primary ? t.ink : lit ? '#000' : t.fg;
         return (
           <View style={[h.cta, { backgroundColor: bg, opacity: pressed ? 0.85 : 1, marginTop: 0 }]}>
             <Text style={[h.ctaText, { color: fg }]}>{label}</Text>
@@ -354,7 +360,7 @@ const WORK: Partial<Record<SectionId, Record<string, React.ComponentType | undef
   osint: { overview: OsintView, trends: TrendsView, suspicious: SuspiciousView, avicide: AvicideView, alerts: AlertListView, sources: OsintSourcesView, uploads: UploadsView, mesh: MeshView, spectrum: SpectrumView },
   map: { overview: MapTab },
   profile: { overview: ProfileOverview, stats: ProfileStats, levels: ProfileLevels, unlocks: ProfileUnlocks },
-  settings: { updates: UpdatesView, keys: ApiKeysView, units: UnitsView, sound: SoundView, privacy: PrivacyView, storage: StorageView, uploads: UploadSettingsView, exit: ExitView },
+  settings: { updates: UpdatesView, keys: ApiKeysView, units: UnitsView, theme: ThemeView, sound: SoundView, privacy: PrivacyView, storage: StorageView, uploads: UploadSettingsView, exit: ExitView },
   rig: { overview: RigOverview, wifi: WifiBtView, link: LinkView, biscuit: BiscuitView, umbravox: UmbravoxView, mochinet: MochiNetView, subghz: SubGhzView, adsb: AdsbView, lora: LoraView, channels: ChannelsView },
 };
 
@@ -485,30 +491,34 @@ export function Hud() {
     <View style={[h.left, wide && { width: 210 }, compact && { gap: 10 }, dense && { width: 180, gap: 6 }]}>
       {dense ? null : compact ? (
         <View style={[h.logoBlock, h.logoRow, { backgroundColor: t.acc2 }]}>
-          <Ansuz size={30} color="#000" weight={8} />
-          <Text style={[h.logoText, { color: '#000' }]} numberOfLines={1}>RUNE / {section.tab.toUpperCase()}</Text>
+          <Ansuz size={30} color={t.ink} weight={8} />
+          <Text style={[h.logoText, { color: t.ink }]} numberOfLines={1}>RUNE / {section.tab.toUpperCase()}</Text>
         </View>
       ) : (
         <View style={[h.logoBlock, { backgroundColor: t.acc2 }]}>
-          <Text style={[h.logoText, { color: '#000' }]}>RUNE /{'\n'}{section.tab.toUpperCase()}</Text>
+          <Text style={[h.logoText, { color: t.ink }]}>RUNE /{'\n'}{section.tab.toUpperCase()}</Text>
           <View style={h.logoArt}>
-            <Text style={[h.plus, { left: 0, top: 0 }]}>+</Text><Text style={[h.plus, { right: 0, top: 0 }]}>+</Text>
-            <Ansuz size={wide ? 92 : 64} color="#000" />
-            <Text style={[h.plus, { left: 0, bottom: 0 }]}>+</Text><Text style={[h.plus, { right: 0, bottom: 0 }]}>+</Text>
+            <Text style={[h.plus, { left: 0, top: 0, color: t.ink }]}>+</Text><Text style={[h.plus, { right: 0, top: 0, color: t.ink }]}>+</Text>
+            <Ansuz size={wide ? 92 : 64} color={t.ink} />
+            <Text style={[h.plus, { left: 0, bottom: 0, color: t.ink }]}>+</Text><Text style={[h.plus, { right: 0, bottom: 0, color: t.ink }]}>+</Text>
           </View>
         </View>
       )}
 
       <View style={{ gap: 2 }} accessibilityRole="menu">
         {section.pages.map((p) => {
+          const grim = getTheme().frame === 'grimoire';
           const active = p.id === current.id;
           return (
             <Pressable key={p.id} onPress={() => setPage(p.id)} accessibilityRole="menuitem" accessibilityState={{ selected: active }}>
               {({ hovered, focused }: any) => {
                 const lit = !active && (hovered || focused);
                 return (
-                  <View style={[h.navItem, compact && { paddingVertical: 6 }, dense && h.navDense, { backgroundColor: active ? t.fg : lit ? '#1C1C22' : t.glass, borderColor: active ? t.fg : t.line }]}>
-                    <Text style={[h.navText, dense && h.navTextDense, { color: active ? '#000' : t.fg }]} numberOfLines={1}>{p.label.toUpperCase()}</Text>
+                  <View style={[h.navItem, compact && { paddingVertical: 6 }, dense && h.navDense, { backgroundColor: active ? t.fg : lit ? t.hover : t.glass, borderColor: active ? t.fg : t.line }]}>
+                    {grim ? <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, flexShrink: 1 }}>
+                      <Sigil i={GLYPH[p.id] ?? glyphFor(p.label)} size={dense ? 6 : 7} color={active ? t.ink : t.violet2} />
+                      <Text style={[h.navText, dense && h.navTextDense, { color: active ? '#000' : t.fg }]} numberOfLines={1}>{p.label.toUpperCase()}</Text>
+                    </View> : <Text style={[h.navText, dense && h.navTextDense, { color: active ? '#000' : t.fg }]} numberOfLines={1}>{p.label.toUpperCase()}</Text>}
                     {active ? <Text style={[h.navText, dense && h.navTextDense, { color: '#000' }]}>→</Text> : null}
                   </View>
                 );
@@ -519,7 +529,7 @@ export function Hud() {
       </View>
 
       {dense ? null : <View style={{ gap: 0 }}>
-        <View style={[h.sessionHead, { backgroundColor: t.acc2 }]}><Text style={[h.navText, { color: '#000' }]}>{driving ? 'DRIVING' : live.length ? 'READY' : 'NO SESSION'}</Text></View>
+        <View style={[h.sessionHead, { backgroundColor: t.acc2 }]}><Text style={[h.navText, { color: t.ink }]}>{driving ? 'DRIVING' : live.length ? 'READY' : 'NO SESSION'}</Text></View>
         <View style={[h.sessionBody, { backgroundColor: t.glass }]}>
           <View style={h.sRow}><Icon name="pin" color={gps.ok ? t.acc : t.mute} /><Text style={[h.body, { color: t.fg }]}>{gps.line}</Text></View>
           <View style={h.sRow}><Icon name="boards" color={t.fg} /><Text style={[h.body, { color: t.fg }]}>{live.length} BOARD{live.length === 1 ? '' : 'S'}</Text></View>
@@ -614,7 +624,7 @@ export function Hud() {
     return (
       <Pressable key={s.id} onPress={() => openSection(s.id)} accessibilityRole="tab" accessibilityState={{ selected: active }} style={compact ? { flexGrow: 1 } : undefined}>
         {({ hovered, focused }: any) => (
-          <View style={[h.tab, compact && h.tabCompact, dense && { paddingVertical: 3 }, { backgroundColor: active ? t.fg : hovered || focused ? '#1C1C22' : 'transparent' }]}>
+          <View style={[h.tab, compact && h.tabCompact, dense && { paddingVertical: 3 }, { backgroundColor: active ? t.fg : hovered || focused ? t.hover : 'transparent' }]}>
             <Text style={[h.tabText, compact && { fontSize: 13 }, { color: active ? '#000' : hovered || focused ? t.fg : t.sub }]} numberOfLines={1}>{s.tab.toUpperCase()}</Text>
           </View>
         )}
@@ -628,9 +638,9 @@ export function Hud() {
   );
   const lv = currentLevel(getProfile());
   const levelChip = (
-    <View style={[h.pill, { borderColor: '#3A2A55', backgroundColor: '#1A1226' }]} accessibilityLabel={lv ? `Level ${lv.level}` : 'Level not known yet'}>
+    <View style={[h.pill, { borderColor: t.idBorder, backgroundColor: t.idFill }]} accessibilityLabel={lv ? `Level ${lv.level}` : 'Level not known yet'}>
       <Text style={[h.pillText, { color: t.violet2 }]}>LV {lv ? String(lv.level).padStart(2, '0') : '—'}</Text>
-      <View style={[h.lvBar, { backgroundColor: '#2E2240' }]}><View style={{ width: `${Math.round((lv?.frac ?? 0) * 100)}%`, height: '100%', backgroundColor: t.violet }} /></View>
+      <View style={[h.lvBar, { backgroundColor: t.idTrack }]}><View style={{ width: `${Math.round((lv?.frac ?? 0) * 100)}%`, height: '100%', backgroundColor: t.violet }} /></View>
     </View>
   );
   const runeChip = (
@@ -644,9 +654,9 @@ export function Hud() {
 
   return (
     <View style={[h.fill, { backgroundColor: t.bg }]}>
-      <Image source={BG} resizeMode="cover" style={[StyleSheet.absoluteFill, h.bgImg]} accessibilityIgnoresInvertColors />
-      {/* Inside a section the art steps back behind the pages; home shows it whole. */}
-      {showHome ? null : <View style={[StyleSheet.absoluteFill, { backgroundColor: 'rgba(10,10,12,0.78)' }]} pointerEvents="none" />}
+      {/* The theme's background (stock: the Baph0Mau5 art, regraded for the 2026-12-09 redesign).
+          Inside a section it steps back behind the pages; home shows it whole. */}
+      <Backdrop veiled={!showHome} />
 
       {/* top bar */}
       {compact ? (
@@ -725,7 +735,7 @@ export function Hud() {
               ))}
             </View>
             {Work ? <View style={[h.fill, { minHeight: 0 }]} {...zoneAttr('content')}><Screen><PageGuard key={`${sec}/${current.id}`}><Work /></PageGuard></Screen></View>
-              : <ScrollView style={[h.fill, { borderWidth: 1, borderColor: 'rgba(200,255,46,0.3)' }]}>{right}</ScrollView>}
+              : <ScrollView style={[h.fill, { borderWidth: 1, borderColor: t.accLine }]}>{right}</ScrollView>}
           </View>
         ) : (
         <ScrollView style={h.fill} contentContainerStyle={{ padding: 16, gap: 16 }}>{left}{Work ? <View {...zoneAttr('content')}><PageGuard key={`${sec}/${current.id}`}><Work /></PageGuard></View> : null}{right}</ScrollView>
@@ -763,6 +773,7 @@ export function Hud() {
       {booting ? null : <PageGuard quiet><LevelUp /></PageGuard>}
       {booting ? null : <PageGuard quiet><DebriefHost /></PageGuard>}
       {booting ? null : <PageGuard quiet><ThreatHost /></PageGuard>}
+      {booting ? null : <PageGuard quiet><RiteToastHost show={ritesOf(getTheme()).wards || (sec === 'rig' && current.id === 'umbravox')} /></PageGuard>}
       {booting ? <Boot boards={live.length} version={VERSION} onContinue={() => setBooting(false)} /> : null}
     </View>
   );
@@ -770,7 +781,6 @@ export function Hud() {
 
 const h = StyleSheet.create({
   fill: { flex: 1 },
-  bgImg: { width: '100%', height: '100%' },
   top: { flexDirection: 'row', alignItems: 'center', gap: 18, paddingHorizontal: 16, paddingVertical: 10 },
   logo: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 8, paddingVertical: 3, borderRadius: 3 },
   logoWord: { fontFamily: PIXEL, fontSize: 18, letterSpacing: 1 },

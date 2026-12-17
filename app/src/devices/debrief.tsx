@@ -16,7 +16,7 @@
 // Drive › History › Breakdown) plays it again. XP is the profile count taken when the run started
 // against the count after it ended, so it matches Profile > Levels.
 import React, { useEffect, useRef, useState } from 'react';
-import { MONO, MONO_MED, PIXEL, SANS_BOLD, SERIF, useTheme } from '../ui';
+import { MONO, MONO_MED, PIXEL, SANS_BOLD, SERIF, accA, useTheme } from '../ui';
 import { Run, getRuns, runLength, subscribeRuns } from './runs';
 import { KIND_COLOR } from '../map/captures';
 import { KINDS, KindId, kindOf } from '../osint/kinds';
@@ -347,7 +347,7 @@ function Banner({ e, d }: { e: number; d: Debrief }) {
   return div({ position: 'absolute', inset: 0 }, [
     e >= 150 && e < 500 ? div({}, [...reticle('#F4F4F6', 36), box({ width: 4, height: 4, marginLeft: -2, marginTop: -2, background: '#F4F4F6' }, null, 'dot')], 'ret') : null,
     bar ? box({
-      width: w, height: h, marginLeft: -w / 2, marginTop: -h / 2, background: t.acc, boxShadow: '0 0 40px rgba(200,255,46,0.18)',
+      width: w, height: h, marginLeft: -w / 2, marginTop: -h / 2, background: t.acc, boxShadow: `0 0 40px ${accA(0.18)}`,
       opacity: dither ? (e < 5050 ? 0.8 : 0.4) : 1,
       WebkitMaskImage: dither ? 'repeating-conic-gradient(#000 0 25%, transparent 0 50%)' : undefined, WebkitMaskSize: dither ? (e < 5050 ? '4px 4px' : '6px 6px') : undefined,
     } as React.CSSProperties, [
@@ -403,7 +403,7 @@ function Report({ e, d, P, X, u, flash }: { e: number; d: Debrief; P: ReturnType
   const xpBlock = [
     label('XP REPORT', 'xl'),
     div({ display: 'flex', height: 42, ...pop(XP_AT) }, [
-      div({ width: 58, background: lit ? t.acc : '#1A1A20', display: 'flex', alignItems: 'center', justifyContent: 'center', fontFamily: PIXEL, fontSize: 18, color: lit ? '#0A0A0C' : t.acc }, d.xp ? String(L.level) : '–', 'lv'),
+      div({ width: 58, background: lit ? t.acc : '#1A1A20', display: 'flex', alignItems: 'center', justifyContent: 'center', fontFamily: PIXEL, fontSize: 18, color: lit ? t.ink : t.acc }, d.xp ? String(L.level) : '–', 'lv'),
       div({ flex: 1, position: 'relative', background: stripes, backgroundSize: '19.8px 19.8px', backgroundPosition: stripeShift }, d.xp ? [
         div({ position: 'absolute', left: 0, top: 0, bottom: 0, width: `${(lit ? 1 : L.frac) * 100}%`,
           background: filling ? `linear-gradient(90deg, ${t.acc} calc(100% - 46px), #F3FFD0 calc(100% - 8px), #FFFFFF)` : t.acc }, null, 'f'),
@@ -453,7 +453,7 @@ function Report({ e, d, P, X, u, flash }: { e: number; d: Debrief; P: ReturnType
     return div({ position: 'relative', height: 54, padding: '7px 9px', background: '#15151A', border: `1px solid ${done ? k.color : t.line}`, opacity: done ? 1 : 0.28, display: 'flex', flexDirection: 'column', justifyContent: 'space-between' }, [
       div({ display: 'flex', alignItems: 'center', gap: 6 }, [div({ width: 7, height: 7, background: k.color }, null, 'sq'), div({ fontFamily: MONO, fontSize: 10, letterSpacing: 0.5, color: t.sub, whiteSpace: 'nowrap', overflow: 'hidden' }, k.label.toUpperCase(), 'l')], 'h'),
       div({ fontFamily: PIXEL, fontSize: 18, color: done ? t.fg : t.mute }, done ? fmt(k.n) : '–', 'n'),
-      done ? div({ position: 'absolute', right: 6, bottom: 6, width: 14, height: 14, borderRadius: 7, background: t.acc, color: '#0A0A0C', fontSize: 10, lineHeight: '14px', textAlign: 'center', fontFamily: MONO_MED }, '✓', 'ok') : null,
+      done ? div({ position: 'absolute', right: 6, bottom: 6, width: 14, height: 14, borderRadius: 7, background: t.acc, color: t.ink, fontSize: 10, lineHeight: '14px', textAlign: 'center', fontFamily: MONO_MED }, '✓', 'ok') : null,
       ...(here ? [0, 1, 2, 3].map((c) => corner(c, '#F4F4F6')) : []),
     ], k.id);
   })) : div({ fontFamily: MONO, fontSize: 11, lineHeight: '17px', color: t.sub, opacity: on(P.typesAt) ? 1 : 0 }, 'No device with a telling name this run. Trackers like AirTags send no name, so they only show on the boards’ live detection.', 'none');
@@ -463,7 +463,7 @@ function Report({ e, d, P, X, u, flash }: { e: number; d: Debrief; P: ReturnType
     clipPath: `inset(0 ${Math.round((1 - frame) * 100)}% 0 0)` }, [
     // Header
     div({ display: 'flex', alignItems: 'center', gap: 10, paddingBottom: 12, borderBottom: `1px solid ${t.line}`, marginBottom: 16 }, [
-      div({ background: t.acc, color: '#0A0A0C', fontFamily: SANS_BOLD, fontSize: 18, letterSpacing: 1, padding: '4px 10px' }, 'WAR DRIVE BREAKDOWN', 'h'),
+      div({ background: t.acc, color: t.ink, fontFamily: SANS_BOLD, fontSize: 18, letterSpacing: 1, padding: '4px 10px' }, 'WAR DRIVE BREAKDOWN', 'h'),
       ...['XP', 'CAPTURES', 'DEVICE TYPES'].map((s, i) => div({ fontFamily: MONO_MED, fontSize: 10, letterSpacing: 1.5, padding: '5px 9px', background: i === section ? t.fg : '#1A1A20', color: i === section ? '#0A0A0C' : t.mute }, s, s)),
       div({ flex: 1 }, null, 'f'),
       div({ fontFamily: MONO, fontSize: 10, letterSpacing: 1, color: t.mute, whiteSpace: 'nowrap' }, `RUN ${r.id} · ${durText(runLength(r))}${r.distanceM >= 50 ? ` · ${distM(r.distanceM).toUpperCase()}` : ''}`, 'm'),
@@ -494,7 +494,7 @@ function Report({ e, d, P, X, u, flash }: { e: number; d: Debrief; P: ReturnType
           onClick: (ev: any) => { ev.stopPropagation(); uploadRun(r); },
           'aria-label': 'Upload this drive to your upload services',
           style: { border: 0, cursor: 'pointer', padding: '7px 12px', fontFamily: MONO_MED, fontSize: 11, letterSpacing: 1.5, whiteSpace: 'nowrap',
-            background: u.phase === 'waiting' || u.phase === 'sending' ? '#2A2A31' : t.acc, color: u.phase === 'waiting' || u.phase === 'sending' ? t.sub : '#0A0A0C' },
+            background: u.phase === 'waiting' || u.phase === 'sending' ? '#2A2A31' : t.acc, color: u.phase === 'waiting' || u.phase === 'sending' ? t.sub : t.ink },
         }, u.phase === 'waiting' ? 'QUEUED' : u.phase === 'sending' ? 'SENDING…' : u.phase === 'done' ? 'U ▸ UPLOAD AGAIN' : 'U ▸ UPLOAD'),
       ], 'up'),
     ], 'sum') : null,

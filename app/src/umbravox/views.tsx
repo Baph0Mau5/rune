@@ -7,12 +7,19 @@
 // GhostLink (desktop/ghostlink.js turns that into Biscuit lines). Either way it exports the Wi-Fi access
 // points it and its nodes saw in the last 60 s, and Rune positions them with its own GPS fix.
 // Protocol notes: docs/protocols/mochinet-and-umbravox.md.
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
-import { Body, Cell, Heading, HudButton, Leader, Panel, Rule, Screen, Tag } from '../hudkit';
+import { Body, Cell, Heading, HudButton, Leader, Panel, Rule, Screen, Tag, useDense } from '../hudkit';
 import { MONO_MED, SANS_BOLD, useTheme } from '../ui';
 import { BoardLive, LinkState, bestFix, connectBoard, disconnectBoard, getLink, sendTo, startDrive, startLink, stopDrive, subscribeLink } from '../boards/link';
 import { mac } from '../privacy';
+import { rgba } from '../theme/palette';
+import { getFeed, subscribeFeed, FeedAp } from '../drive/feed';
+import { activityOf, bandOf, bssidAngle, rssiRadius, spectrum } from '../rites/geometry';
+import { Candle, RuneText } from '../rites/kit';
+import { Seal } from '../rites/seal';
+import { heatTick } from '../rites/heat';
+import { DEV_TAB, devBoard, startDevFeed } from '../rites/devdata';
 
 function useLinkState(): LinkState {
   const [s, setS] = useState<LinkState>(getLink());
@@ -24,12 +31,12 @@ const STATUS_TEXT: Record<string, string> = {
   off: 'not connected', connecting: 'connecting…', pairing: 'pairing…', connected: 'connected', lost: 'link lost', reconnecting: 'reconnecting…', waiting: 'not in range', error: 'error',
 };
 const n0 = (v?: number) => (v == null ? '—' : Math.round(v).toLocaleString());
-const isUmbravox = (b: { bmfr?: string; maker?: string; name?: string }) => b.bmfr === 'Umbravox' || b.maker === 'Umbravox' || /^Umbravox/i.test(b.name ?? '');
+export const isUmbravox = (b: { bmfr?: string; maker?: string; name?: string }) => b.bmfr === 'Umbravox' || b.maker === 'Umbravox' || /^Umbravox/i.test(b.name ?? '');
 
 // An UMBRAVOX on the Sigil protocol: its info says so. Not connected yet, a scan result named UMBRAVOX-XXXX
 // is one (case-sensitive on purpose: the older WarDriveGo mode is "Umbravox-XXXXXX" and takes the GhostLink path).
 // Until its first info line arrives (connecting, pairing, or info never comes) the card is known by the name the scan gave it.
-const isSigilUmbravox = (b: BoardLive) => b.kind !== 'biscuit' && (String(b.info?.fw ?? '').startsWith('umbravox/') || /^UMBRAVOX-/.test(b.name));
+export const isSigilUmbravox = (b: BoardLive) => b.kind !== 'biscuit' && (String(b.info?.fw ?? '').startsWith('umbravox/') || /^UMBRAVOX-/.test(b.name));
 const ago = (sec: number) => (sec < 60 ? `${sec}s ago` : sec < 3600 ? `${Math.floor(sec / 60)}m ago` : `${Math.floor(sec / 3600)}h ago`);
 
 type Row = { address: string; name: string; mode: string; status: string; board?: BoardLive };
@@ -46,7 +53,10 @@ function umbravoxes(s: LinkState): Row[] {
 }
 
 export function UmbravoxView() {
-  const s = useLinkState();
+  const s0 = useLinkState();
+  const [, tick] = useState(0);
+  useEffect(() => { if (!DEV_TAB) return; startDevFeed(); const i = setInterval(() => tick((x) => x + 1), 1000); return () => clearInterval(i); }, []);
+  const s = DEV_TAB ? { ...s0, supported: true, boards: { ...s0.boards, 'dev:umbravox': devBoard() } } : s0; // dev: ?rites=tab
   const rows = umbravoxes(s);
   const [pick, setPick] = useState<string | null>(null);
   const sel = rows.find((r) => r.address === pick) ?? rows.find((r) => r.status === 'connected') ?? rows[0];
@@ -72,7 +82,8 @@ function UmbravoxList({ s, rows, sel, onPick }: { s: LinkState; rows: Row[]; sel
         const up = r.status === 'connected';
         const on = r.address === sel;
         return (
-          <View key={r.address} style={[st.card, { borderColor: on ? '#5A3E85' : t.line2, backgroundColor: on ? 'rgba(18,13,25,0.9)' : 'rgba(17,17,21,0.9)' }]}>
+          <View key={r.address} style={[st.card, { borderColor: on ? rgba(t.violet, 0.5) : t.line2, backgroundColor: on ? t.tones.violet.body : t.glass }]}>
+            {on ? <Candle /> : null}
             <View style={st.head}>
               <Text style={[st.title, { color: t.fg }]}>{r.name}</Text>
               {r.board?.run ? <Tag kind="violet">● WARDRIVING</Tag> : null}
@@ -104,6 +115,10 @@ function CorePanel({ row }: { row?: Row }) {
       <Panel style={{ gap: 10 }}>
         <Heading>CORE</Heading>
         <Body mute>{row ? 'Connect this Umbravox to start a wardrive from Rune.' : 'Connect an Umbravox to see it here.'}</Body>
+        <View style={{ alignItems: 'center', paddingVertical: 8, gap: 6 }}>
+          <Seal size={240} seeking />
+          <Text style={[st.label, { color: t.mute }]}>NO CORE ATTUNED</Text>
+        </View>
       </Panel>
     );
   }
@@ -116,11 +131,8 @@ function CorePanel({ row }: { row?: Row }) {
   return (
     <Panel style={{ gap: 10 }}>
       <Heading>{`CORE · ${b.name.toUpperCase()}`}</Heading>
-      <View style={st.row}>
-        <View style={[st.stat, { borderColor: t.line2 }]}><Text style={[st.label, { color: t.mute }]}>WI-FI</Text><Text style={[st.big, { color: t.fg }]}>{n0(b.bcount?.wifi)}</Text></View>
-        <View style={[st.stat, { borderColor: t.line2 }]}><Text style={[st.label, { color: t.mute }]}>LOGGED</Text><Text style={[st.big, { color: t.fg }]}>{n0(b.logged)}</Text></View>
-        <View style={[st.stat, { borderColor: t.line2 }]}><Text style={[st.label, { color: t.mute }]}>PER MIN</Text><Text style={[st.big, { color: t.fg }]}>{n0(b.rate?.wifi)}</Text></View>
-      </View>
+      <CoreRite b={b} />
+      <Leader label="Logged by Rune" value={n0(b.logged)} />
       <View style={st.row}>
         {b.run
           ? <HudButton label="Stop wardrive" danger disabled={!up} onPress={() => stopDrive(b.address)} />
@@ -160,11 +172,7 @@ function SigilCore({ b }: { b: BoardLive }) {
   return (
     <Panel style={{ gap: 10 }}>
       <Heading>{`CORE · ${b.name.toUpperCase()}`}</Heading>
-      <View style={st.row}>
-        <View style={[st.stat, { borderColor: t.line2 }]}><Text style={[st.label, { color: t.mute }]}>WI-FI</Text><Text style={[st.big, { color: t.fg }]}>{n0(b.stat?.wifi)}</Text></View>
-        <View style={[st.stat, { borderColor: t.line2 }]}><Text style={[st.label, { color: t.mute }]}>BLE</Text><Text style={[st.big, { color: t.fg }]}>{n0(b.stat?.ble)}</Text></View>
-        <View style={[st.stat, { borderColor: t.line2 }]}><Text style={[st.label, { color: t.mute }]}>WI-FI PER MIN</Text><Text style={[st.big, { color: t.fg }]}>{n0(b.rate?.wifi)}</Text></View>
-      </View>
+      <CoreRite b={b} />
       <View style={st.row}>
         {b.run ? <HudButton label="Stop" danger disabled={!up} onPress={() => stopDrive(b.address)} /> : <HudButton label="Drive" primary disabled={!up} onPress={() => startDrive(b.address)} />}
         <HudButton label="Let nodes join" disabled={!up || !core} onPress={() => sendTo(b.address, 'cluster accept')} />
@@ -190,8 +198,97 @@ function SigilCore({ b }: { b: BoardLive }) {
   );
 }
 
+// ---------- the core's circle (UMBRAVOX's scan screen, redone for Rune) ----------
+
+// Where an access point sits on the circle is a hash of its BSSID, keyed once per app start (the device keys
+// it per boot): stable for a whole drive, and not a bearing.
+const SEED = Math.floor(Math.random() * 2 ** 31);
+const WINDOW_MS = 60_000;
+
+function useFeedAps(): FeedAp[] {
+  const [f, setF] = useState(getFeed());
+  useEffect(() => subscribeFeed(setF), []);
+  return f.aps;
+}
+
+/** Tiles, the circle (this core's and its nodes' access points from the last 60 s) and the channels seen. */
+function CoreRite({ b }: { b: BoardLive }) {
+  const t = useTheme();
+  const dense = useDense();
+  const aps = useFeedAps();
+  const [now, setNow] = useState(Date.now());
+  useEffect(() => { const i = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(i); }, []);
+  const [w, setW] = useState(0);
+  // The feed keeps the last board to hear each access point; a core's nodes reach Rune through it, so this is the
+  // core and its nodes. Matched by name, as the feed records it.
+  const mine = aps.filter((a) => a.from === b.name && now - a.last < WINDOW_MS);
+  const five = mine.filter((a) => bandOf(a.ch) === '5').length;
+  const contacts = mine.map((a) => ({ key: a.bssid, a: bssidAngle(a.bssid, SEED), r: rssiRadius(a.rssi, 1), color: bandOf(a.ch) === '5' ? t.acc : t.violet2, age: (now - a.last) / 1000 }));
+  // Node sigils in a stable order (by id), so a node keeps its point of the star.
+  const cn = Object.values(b.cnodes ?? {}).sort((x, y) => x.id.localeCompare(y.id));
+  // Heat from each node's report count: the more it reports, the hotter its sigil (full at 20 reports a minute).
+  const heat = useRef({ heats: {} as Record<string, number>, marks: {} as Record<string, number>, at: Date.now() });
+  const tNow = Date.now();
+  const h = heatTick(heat.current.heats, heat.current.marks, cn.map((n) => ({ key: n.id, count: n.rx })), tNow - heat.current.at, 20);
+  if (h.advanced) heat.current = { heats: h.heats, marks: h.marks, at: tNow };
+  const nodes = cn.map((n) => ({ key: n.id, live: now - n.lastAt < WINDOW_MS, flareAt: n.lastAt, heat: h.heats[n.id] }));
+  const tileW = dense ? 116 : 148;
+  const size = Math.round(Math.max(160, Math.min(dense ? 260 : 380, w - tileW - 14)));
+  return (
+    <View style={{ gap: 8 }} onLayout={(e) => setW(e.nativeEvent.layout.width)}>
+      <View style={{ flexDirection: 'row', gap: 14, alignItems: 'center' }}>
+        <View style={{ width: tileW, gap: 6 }}>
+          <Tile label="WI-FI" value={n0(b.stat?.wifi ?? b.bcount?.wifi)} stripe={t.violet2} />
+          <Tile label="5 GHZ SEEN" value={n0(five)} stripe={t.acc} />
+          <Tile label="BLE" value={n0(b.stat?.ble ?? b.bcount?.ble)} stripe={t.alert} />
+          <Tile label="PER MIN" value={n0(b.rate?.wifi)} stripe={t.line2} />
+        </View>
+        {w ? <View style={{ flex: 1, alignItems: 'center', gap: 4 }}>
+          <Seal size={size} activity={activityOf(b.rate?.wifi ?? 0)} seeking={!b.run} contacts={contacts} nodes={nodes} />
+          <Text style={[st.label, { color: t.mute }]}>{`${mine.length} HEARD · LAST 60 S · ANGLE IS NOT A BEARING`}</Text>
+        </View> : null}
+      </View>
+      <Spectrum aps={mine} />
+    </View>
+  );
+}
+
+function Tile({ label, value, stripe }: { label: string; value: string; stripe: string }) {
+  const t = useTheme();
+  const dense = useDense();
+  return (
+    <View style={[st.tile, { borderColor: t.line2, borderLeftColor: stripe, backgroundColor: t.glass }]}>
+      <Text style={[st.label, { color: t.mute }]}>{label}</Text>
+      <RuneText text={value} style={[st.big, dense && { fontSize: 16 }, { color: t.fg }]} runeColor={stripe} />
+    </View>
+  );
+}
+
+/** Access points per channel, from the same 60 s: 2.4 GHz 1-13, a gap, the 5 GHz channels seen. */
+function Spectrum({ aps }: { aps: FeedAp[] }) {
+  const t = useTheme();
+  const sp = spectrum(aps);
+  const max = Math.max(1, ...sp.g24, ...sp.g5.map((x) => x.n));
+  const bar = (n: number, color: string, key: string) => (
+    <View key={key} style={{ flex: 1, height: '100%', justifyContent: 'flex-end' }}>
+      <View style={{ height: `${Math.round((n / max) * 100)}%`, minHeight: n ? 2 : 1, backgroundColor: n ? color : t.line }} />
+    </View>
+  );
+  return (
+    <View style={{ gap: 4 }}>
+      <View style={{ height: 40, flexDirection: 'row', gap: 3, alignItems: 'flex-end' }}>
+        {sp.g24.map((n, i) => bar(n, t.violet2, `a${i}`))}
+        <View style={{ width: 10 }} />
+        {sp.g5.length ? sp.g5.map((x) => bar(x.n, t.acc, `b${x.ch}`)) : bar(0, t.acc, 'none')}
+      </View>
+      <Text style={[st.label, { color: t.mute }]}>{`CHANNELS SEEN · LAST 60 S · 2.4 GHZ 1-13${sp.g5.length ? ` · 5 GHZ ${sp.g5.map((x) => x.ch).join(' ')}` : ''}`}</Text>
+    </View>
+  );
+}
+
 const st = StyleSheet.create({
-  card: { borderWidth: 1, padding: 10, gap: 6 },
+  card: { borderWidth: 1, padding: 10, gap: 6, position: 'relative' },
+  tile: { borderWidth: 1, borderLeftWidth: 3, paddingHorizontal: 10, paddingVertical: 4 },
   head: { flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap' },
   title: { fontFamily: SANS_BOLD, fontSize: 16 },
   row: { flexDirection: 'row', gap: 8, flexWrap: 'wrap' },

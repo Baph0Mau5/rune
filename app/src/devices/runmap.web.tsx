@@ -9,7 +9,7 @@ import 'leaflet/dist/leaflet.css';
 import { addBase } from '../map/base.web';
 import { MosaicRoute } from '../map/mosaic.web';
 import { Body } from '../hudkit';
-import { MONO_MED, useTheme } from '../ui';
+import { MONO_MED, useTheme, accA } from '../ui';
 import { CapKind, KIND_COLOR, KIND_LABEL } from '../map/captures';
 import type { Run, RunCapture } from './runs';
 import { MapHidden, usePrivacy } from '../privacy';
@@ -104,7 +104,7 @@ function RunMapInner({ run, fill }: { run: Run; fill?: boolean }) {
           </Pressable>
         ))}
       </View>
-      <View ref={el} style={[fill ? { flex: 1, minHeight: 200 } : { height: 320 }, { width: '100%', borderWidth: 2, borderColor: 'rgba(200,255,46,0.35)' }]} />
+      <View ref={el} style={[fill ? { flex: 1, minHeight: 200 } : { height: 320 }, { width: '100%', borderWidth: 2, borderColor: accA(0.35) }]} />
       {none ? <Body mute small>No GPS route was recorded for this run.</Body>
         : from === 'tracks' ? <Body mute small>This run was saved before runs kept their own route and captures: the route comes from the saved tracks.</Body> : null}
     </View>

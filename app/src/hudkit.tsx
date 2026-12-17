@@ -2,6 +2,10 @@
 import React, { createContext, isValidElement, useContext } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View, ViewStyle } from 'react-native';
 import { MONO, MONO_MED, PIXEL, useTheme } from './ui';
+import { inkOn, rgba, ritesOf } from './theme/palette';
+import { getTheme } from './theme/store';
+import { CornerCross, InscribedRule, RuneText, Sigil, Ward } from './rites/kit';
+import { glyphFor } from './rites/sections';
 import { IS_STEAM_DECK, IS_UCONSOLE } from './platform';
 
 // ---------- one-screen pages ----------
@@ -19,11 +23,7 @@ const WinMode = createContext(false); // true: a Panel here is a window
 const InTitle = createContext(false); // true: a Heading here sits in a window's title bar
 /** A panel's accent: its title bar becomes a solid band in that colour (redesign 2026-12-09). */
 export type Tone = 'violet' | 'alert' | 'red';
-const TONES: Record<Tone, { band: string; border: string; body: string }> = {
-  violet: { band: '#A45CFF', border: '#3A2A55', body: 'rgba(18,13,25,0.92)' },
-  alert: { band: '#FF8A1F', border: '#5A3A1A', body: 'rgba(26,17,8,0.92)' },
-  red: { band: '#FF1A3C', border: '#5A1A24', body: 'rgba(26,8,12,0.92)' },
-};
+// The tones' colours come from the theme (Palette.tones in theme/palette.ts).
 const ToneCtx = createContext<Tone | null>(null);
 
 /** A share of a Screen or Col: wrap a component in it to give it a weight (default 1). */
@@ -56,11 +56,33 @@ export function Panel({ children, style, tone }: { children: React.ReactNode; st
   const t = useTheme();
   const win = useContext(WinMode);
   const dense = useDense();
-  const tn = tone ? TONES[tone] : null;
+  const tn = tone ? t.tones[tone] : null;
   if (!win) return <View style={[k.panel, dense && kd.panel, { backgroundColor: tn ? tn.body : t.glass }, tn && { borderWidth: 1, borderColor: tn.border }, style as ViewStyle]}>{children}</View>;
   const all = React.Children.toArray(children);
   const head = all[0] && isValidElement(all[0]) && all[0].type === Heading ? all[0] : null;
   const rest = head ? all.slice(1) : all;
+  const grim = getTheme().frame === 'grimoire';
+  if (grim) {
+    // The Grimoire frame (UMBRAVOX): no solid title band; a rune and spaced caps over a rule in the tone, corner
+    // marks and an inner border, and the window arrives by a ward when its page opens.
+    const ruleCol = tn ? tn.band : rgba(t.violet, 0.45);
+    const title = head && typeof (head.props as any).children === 'string' ? (head.props as any).children as string : '';
+    return (
+      <Ward lite style={{ flex: 1, minHeight: 0 }} tone={ruleCol}>
+        <View style={[k.win, { backgroundColor: tn ? tn.body : t.glass, borderColor: tn ? tn.border : t.line2 }]}>
+          {head ? <><View style={[k.winHead, dense && kd.winHead, k.grimHead]}>
+            <Sigil i={glyphFor(title)} size={dense ? 6 : 8} color={tn ? tn.band : t.violet2} />
+            <View style={{ flex: 1, minWidth: 0 }}><InTitle.Provider value>{head}</InTitle.Provider></View></View>
+            <InscribedRule color={ruleCol} /></> : null}
+          <WinMode.Provider value={false}>
+            <ScrollView style={{ flex: 1 }} contentContainerStyle={[k.winBody, dense && kd.winBody, style as ViewStyle, { padding: dense ? 8 : 14 }]}>{rest}</ScrollView>
+          </WinMode.Provider>
+          <View pointerEvents="none" style={[k.grimInner, { borderColor: rgba(t.violet, 0.22) }]} />
+          {(['tl', 'tr', 'bl', 'br'] as const).map((c) => <CornerCross key={c} at={c} color={rgba(t.violet2, 0.8)} />)}
+        </View>
+      </Ward>
+    );
+  }
   return (
     <View style={[k.win, { backgroundColor: tn ? tn.body : t.glass, borderColor: tn ? tn.border : t.line2 }]}>
       {head ? <View style={[k.winHead, dense && kd.winHead, tn ? { backgroundColor: tn.band } : { borderBottomWidth: 1, borderColor: t.line }]}>
@@ -77,7 +99,10 @@ export function Heading({ children }: { children: React.ReactNode }) {
   const title = useContext(InTitle);
   const tone = useContext(ToneCtx);
   const dense = useDense();
-  return <Text style={[k.heading, dense && kd.heading, { color: title ? (tone ? '#000' : t.fg) : t.acc2 }, title && k.winTitle, title && dense && kd.winTitle]} accessibilityRole="header" numberOfLines={title ? 1 : undefined}>{children}</Text>;
+  const st = [k.heading, dense && kd.heading, { color: title ? (tone ? t.tones[tone].ink : t.fg) : t.acc2 }, title && k.winTitle, title && dense && kd.winTitle, title && getTheme().frame === 'grimoire' && k.grimTitle];
+  // The runeText rite: a window's title surfaces out of runes when its page opens.
+  if (title && typeof children === 'string' && ritesOf(getTheme()).runeText) return <RuneText text={children} style={st as any} numberOfLines={1} runeColor={t.violet2} />;
+  return <Text style={st} accessibilityRole="header" numberOfLines={title ? 1 : undefined}>{children}</Text>;
 }
 
 export function Body({ children, mute, bad, good, small, style }: { children: React.ReactNode; mute?: boolean; bad?: boolean; good?: boolean; small?: boolean; style?: object }) {
@@ -106,9 +131,9 @@ export function Leader({ label, value }: { label: string; value: string }) {
 
 export function Tag({ children, kind = 'plain' }: { children: React.ReactNode; kind?: 'plain' | 'lime' | 'pink' | 'violet' | 'alert' | 'red' }) {
   const t = useTheme();
-  const bg = kind === 'lime' ? t.acc : kind === 'pink' ? t.bad : kind === 'alert' ? t.alert : kind === 'red' ? '#FF1A3C' : 'transparent';
-  const fg = kind === 'plain' ? t.mute : kind === 'violet' ? t.violet2 : '#000';
-  const border = kind === 'plain' ? t.line : kind === 'violet' ? '#5A3E85' : bg;
+  const bg = kind === 'lime' ? t.acc : kind === 'pink' ? t.bad : kind === 'alert' ? t.alert : kind === 'red' ? t.tones.red.band : 'transparent';
+  const fg = kind === 'plain' ? t.mute : kind === 'violet' ? t.violet2 : inkOn(bg);
+  const border = kind === 'plain' ? t.line : kind === 'violet' ? t.idBorder : bg;
   return <Text style={[k.tag, { backgroundColor: bg, color: fg, borderColor: border }]}>{children}</Text>;
 }
 
@@ -122,8 +147,8 @@ export function HudButton({ label, onPress, primary, danger, disabled, trailing,
     <Pressable onPress={onPress} disabled={disabled} accessibilityRole="button" accessibilityState={{ disabled: !!disabled }} style={grow ? { flexGrow: 1 } : undefined}>
       {({ hovered, focused, pressed }: any) => {
         const lit = !disabled && (hovered || focused);
-        const bg = disabled ? 'transparent' : primary ? (lit ? '#E4FF8A' : t.acc) : danger ? 'transparent' : lit ? t.hi : t.chip;
-        const fg = disabled ? t.mute : primary || (!danger && lit) ? '#000' : danger ? t.bad : t.fg;
+        const bg = disabled ? 'transparent' : primary ? (lit ? t.accHover : t.acc) : danger ? 'transparent' : lit ? t.hi : t.chip;
+        const fg = disabled ? t.mute : primary ? t.ink : !danger && lit ? '#000' : danger ? t.bad : t.fg;
         return (
           // Press: the fill drops out and only the outline stays (motion rule 6).
           <View style={[k.btn, dense && kd.btn, { backgroundColor: pressed && !disabled ? 'transparent' : bg, borderColor: disabled ? t.chip : danger ? t.bad : primary ? t.acc : lit ? t.hi : bg }]}>
@@ -157,7 +182,7 @@ export function Check({ checked, onChange, label, disabled }: { checked: boolean
       {({ hovered, focused }: any) => (
         <View style={k.check}>
           <View style={[k.box, { borderColor: hovered || focused ? t.acc : t.fg, backgroundColor: checked ? t.acc : 'transparent' }]}>
-            {checked ? <Text style={[k.tick, { color: '#000' }]}>✓</Text> : null}
+            {checked ? <Text style={[k.tick, { color: t.ink }]}>✓</Text> : null}
           </View>
           <Text style={[k.body, dense && kd.body, { color: disabled ? t.mute : t.fg, flex: 1 }]}>{label}</Text>
         </View>
@@ -194,6 +219,10 @@ export const k = StyleSheet.create({
   box: { width: 20, height: 20, borderWidth: 2, alignItems: 'center', justifyContent: 'center', marginTop: 1 },
   tick: { fontFamily: MONO_MED, fontSize: 13, lineHeight: 15 },
   bar: { height: 14, borderWidth: 2 },
+  // The Grimoire frame
+  grimHead: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  grimTitle: { letterSpacing: 3 },
+  grimInner: { position: 'absolute', left: 3, top: 3, right: 3, bottom: 3, borderWidth: 1 },
 });
 /** The dense overrides (useDense): the uConsole and other short windows. */
 export const kd = StyleSheet.create({

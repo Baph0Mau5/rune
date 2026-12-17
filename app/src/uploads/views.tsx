@@ -4,7 +4,7 @@
 import React, { useEffect, useState } from 'react';
 import { Image, StyleSheet, Text, View } from 'react-native';
 import { Body, Col, Heading, HudButton, Leader, Panel, Screen, Tag, useDense } from '../hudkit';
-import { MONO, MONO_MED, useTheme } from '../ui';
+import { MONO, MONO_MED, useTheme, accA } from '../ui';
 import { HIDDEN, usePrivacy } from '../privacy';
 
 type Per = { status: 'done' | 'waiting' | 'failed' | 'writing' | 'empty' | 'big'; text?: string };
@@ -220,7 +220,7 @@ export function UploadsView() {
         <Body mute small>{s ? `Rune's drives (${s.drives})${s.master ? ` and the master log's waiting board logs (${s.master}/pending-upload)` : '. No master log found: board logs on the SIGIL drive show up when it is plugged in.'}` : ''}</Body>
         {s && !s.files.length ? <Body mute>No Wi-Fi or Bluetooth logs yet.</Body> : null}
         {(s?.files ?? []).map((f) => (
-          <View key={f.file} style={[v.log, { borderColor: Object.values(f.per).some((p) => p.status === 'failed') ? t.bad : 'rgba(200,255,46,0.25)' }]}>
+          <View key={f.file} style={[v.log, { borderColor: Object.values(f.per).some((p) => p.status === 'failed') ? t.bad : accA(0.25) }]}>
             <View style={v.svc}>
               <Text style={[v.file, { color: t.fg }]} numberOfLines={1}>{f.name}</Text>
               <Text style={[v.meta, { color: t.mute }]}>{`${f.rows.toLocaleString()} rows · ${(f.size / 1024).toFixed(0)} KB · ${f.source}`}</Text>

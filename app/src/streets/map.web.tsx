@@ -10,6 +10,7 @@ import { addBase } from '../map/base.web';
 import { Bbox, BUCKETS, Coverage, Plan, PLAN_COLOR } from './store';
 import { getTrack, subscribeTrack } from '../drive/track';
 import { MapHidden, usePrivacy } from '../privacy';
+import { accA } from '../ui';
 
 export type Picked = { i: number; name: string; last: number; cls: number } | null;
 type Props = {
@@ -153,7 +154,7 @@ function StreetsMapInner(p: Props) {
 
   useEffect(() => { el.current?.classList.toggle('picking', p.picking); }, [p.picking]);
 
-  return <View ref={el} style={{ flex: 1, minHeight: 280, width: '100%', borderWidth: 2, borderColor: 'rgba(200,255,46,0.35)' }} />;
+  return <View ref={el} style={{ flex: 1, minHeight: 280, width: '100%', borderWidth: 2, borderColor: accA(0.35) }} />;
 }
 
 // Privacy mode (privacy.tsx) covers the map.
