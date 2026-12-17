@@ -32,14 +32,16 @@ export function createRiteWatch() {
         } else {
           if (m.gathered.size) {
             for (const id of ids) m.gathered.add(id);
-            const g = [...m.gathered];
-            out.push(g.length === 1 ? ev(addr, `NODE ${g[0]} JOINED`, b.name, 'identity') : ev(addr, `${g.length} NODES ATTUNED`, b.name, 'identity'));
+            // Only nodes heard lately are attuned; one long silent is not announced at all (not even as quiet)
+            // until it is heard, when it joins.
+            const g = [...m.gathered].filter((id) => b.nodes[id] !== undefined && now - b.nodes[id] <= QUIET_MS);
+            if (g.length) out.push(g.length === 1 ? ev(addr, `NODE ${g[0]} JOINED`, b.name, 'identity') : ev(addr, `${g.length} NODES ATTUNED`, b.name, 'identity'));
             for (const id of g) m.known.add(id);
             m.gathered.clear();
           }
           for (const id of ids) {
             const silent = now - b.nodes[id] > QUIET_MS;
-            if (!m.known.has(id)) { m.known.add(id); if (!silent) out.push(ev(addr, `NODE ${id} JOINED`, b.name, 'identity')); else m.quiet.add(id); continue; }
+            if (!m.known.has(id)) { if (!silent) { m.known.add(id); out.push(ev(addr, `NODE ${id} JOINED`, b.name, 'identity')); } continue; }
             if (silent && !m.quiet.has(id)) { m.quiet.add(id); out.push(ev(addr, `NODE ${id} WENT QUIET`, b.name, 'alert')); }
             else if (!silent && m.quiet.has(id)) { m.quiet.delete(id); out.push(ev(addr, `NODE ${id} RETURNED`, b.name, 'identity')); }
           }

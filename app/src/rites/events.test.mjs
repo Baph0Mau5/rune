@@ -79,3 +79,18 @@ test('the waiting line keeps the newest three', () => {
   q = enqueue(q, [e(3), e(4), e(5)]);
   assert.deepEqual(q.map((x) => x.key), ['3', '4', '5']);
 });
+
+test('a reconnect with stale nodes: only the fresh ones are attuned, and nothing goes quiet in the same breath', () => {
+  const w = createRiteWatch();
+  const nodes = { 1: 95_000, 2: 95_000, 3: 95_000, 4: 95_000, 5: 95_000, 6: 95_000, 7: 10_000, 8: 10_000 };
+  w.step({ a: board(nodes) }, 95_500);
+  assert.deepEqual(titles(w.step({ a: board(nodes) }, 105_600)), ['6 NODES ATTUNED']);
+  assert.deepEqual(titles(w.step({ a: board(nodes) }, 106_600)), []);
+});
+
+test('a node first heard after the grace (stale at connect) joins, it does not "return"', () => {
+  const w = createRiteWatch();
+  w.step({ a: board({ 9: 1_000 }) }, 100_000);
+  assert.deepEqual(titles(w.step({ a: board({ 9: 1_000 }) }, 110_000)), []);
+  assert.deepEqual(titles(w.step({ a: board({ 9: 115_000 }) }, 115_500)), ['NODE 9 JOINED']);
+});

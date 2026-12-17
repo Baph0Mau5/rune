@@ -66,20 +66,14 @@ export function Circle({ size, sweep, contacts = [], marks = [], faint }: {
             <div className={live ? 'rite-flicker' : undefined} style={{ ...abs, opacity: live ? undefined : 0.55 }}>{runes}</div>
           </div>
         : <View style={[abs, { opacity: 0.55 }]}>{runes}</View>}
-      {WEB && sweep && live
-        ? <div className="rite-spin" style={{
-            position: 'absolute', left: c - rf, top: c - rf, width: rf * 2, height: rf * 2, borderRadius: '50%',
-            background: `conic-gradient(from 0deg, transparent 0deg 290deg, ${rgba(t.acc, 0.05)} 300deg, ${rgba(t.acc, 0.32)} 360deg)`,
-            ['--rite-d' as any]: '4s', animationDelay: sync(4000),
-          }} />
-        : null}
+      {WEB && sweep && live ? <Beam c={c} rf={rf} color={t.acc} /> : null}
       {contacts.map((p) => {
         const a = (p.a * Math.PI) / 180, r = Math.max(0, Math.min(1, p.r)) * rf;
         const x = c + r * Math.sin(a), y = c - r * Math.cos(a);
         const fade = 1 - Math.min(1, Math.max(0, p.age) / 60) * 0.75;
         const box = { position: 'absolute' as const, left: Math.round(x) - 2, top: Math.round(y) - 2, width: 4, height: 4, backgroundColor: p.color, opacity: fade };
         return WEB
-          ? <div key={p.key} style={{ ...box, opacity: fade }}><div className={sweep && live ? 'rite-contact' : undefined} style={{ ...abs, backgroundColor: p.color, animationDelay: sweep && live ? sync(4000, p.a / 360) : undefined }} /></div>
+          ? <div key={p.key} style={{ ...box, opacity: fade }}><ContactFlare a={p.a} color={p.color} on={!!sweep && live} /></div>
           : <View key={p.key} style={box} />;
       })}
       {marks.map((m, i) => {
@@ -93,6 +87,22 @@ export function Circle({ size, sweep, contacts = [], marks = [], faint }: {
       })}
     </View>
   );
+}
+
+/** The sweep. Its delay is fixed when it mounts: changing a running animation's delay moves it (it would jump). */
+function Beam({ c, rf, color }: { c: number; rf: number; color: string }) {
+  const [delay] = useState(() => sync(4000));
+  return <div className="rite-spin" style={{
+    position: 'absolute', left: c - rf, top: c - rf, width: rf * 2, height: rf * 2, borderRadius: '50%',
+    background: `conic-gradient(from 0deg, transparent 0deg 290deg, ${rgba(color, 0.05)} 300deg, ${rgba(color, 0.32)} 360deg)`,
+    ['--rite-d' as any]: '4s', animationDelay: delay,
+  }} />;
+}
+
+/** A contact's flare, timed (once, when it mounts) to light as the beam crosses its angle. */
+function ContactFlare({ a, color, on }: { a: number; color: string; on: boolean }) {
+  const [delay] = useState(() => sync(4000, a / 360));
+  return <div className={on ? 'rite-contact' : undefined} style={{ ...abs, backgroundColor: color, animationDelay: on ? delay : undefined }} />;
 }
 
 /**
