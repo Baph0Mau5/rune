@@ -68,12 +68,14 @@ function BackCircle() {
   const heat = useRef({ heats: {} as Record<string, number>, marks: {} as Record<string, number>, at: Date.now() });
   const now = Date.now();
   const readings = boards.filter((b) => b.status !== 'off').map((b) => (b.status === 'connected' && b.rate ? { key: b.address, perMin: b.rate.wifi + b.rate.ble } : { key: b.address, mark: b.heardAt ?? 0 }));
-  const h = heatTick(heat.current.heats, heat.current.marks, readings, now - heat.current.at, 400);
+  const h = heatTick(heat.current.heats, heat.current.marks, readings, now - heat.current.at, 250);
   if (h.advanced) heat.current = { heats: h.heats, marks: h.marks, at: now };
   const hot = nodes.map((n) => ({ ...n, heat: h.heats[n.key] }));
+  // The hotter Rune's devices run, the more the seal shows through (16% at rest, up to 28%).
+  const fire = Math.max(0, ...hot.map((n) => (n.live ? n.heat ?? 0 : 0)));
   const perMin = boards.reduce((n, b) => n + (b.status === 'connected' ? b.rate?.wifi ?? 0 : 0), 0);
   return (
-    <View style={[StyleSheet.absoluteFill, { alignItems: 'center', justifyContent: 'center', opacity: 0.16, overflow: 'hidden' }]} pointerEvents="none">
+    <View style={[StyleSheet.absoluteFill, { alignItems: 'center', justifyContent: 'center', opacity: 0.16 + fire * 0.12, overflow: 'hidden' }]} pointerEvents="none">
       {/* The seal: its outer ring spans about 85% of the shorter side, the sigils sit in columns either side. */}
       <Seal size={Math.round(Math.min(width, height) * 1.5)} activity={Math.max(0.05, activityOf(perMin))} nodes={hot} columns />
     </View>

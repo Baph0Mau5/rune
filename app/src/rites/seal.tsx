@@ -119,17 +119,18 @@ function Sigil({ at, k, n, now, seeking, bone, ember, ash, disc }: {
   // Heat: the sigil's resting colour moves from bone toward ember, a glow gathers behind it, its line thickens and
   // sparks run down the line into the seal (CSS at a fixed speed; only their strength follows the heat).
   const heat = cold ? 0 : Math.max(0, Math.min(1, n.heat ?? 0));
-  const rest = heat ? mix(bone, ember, heat * 0.85) : bone;
+  const rest = heat ? mix(bone, ember, Math.min(1, heat * 1.15)) : bone;
   const glow = heat > 0.02 ? (
     <>
-      <circle cx={sx} cy={sy} r={11 + heat * 9} fill={ember} opacity={heat * 0.22} />
-      <circle cx={sx} cy={sy} r={11 + heat * 4} fill={ember} opacity={heat * 0.25} />
-      <line className="rite-flow" x1={ax} y1={ay} x2={bx} y2={by} stroke={ember} strokeWidth={1.4} strokeDasharray="1.5 6" opacity={Math.min(1, heat * 1.3)} />
+      <circle cx={sx} cy={sy} r={11 + heat * 15} fill={ember} opacity={heat * 0.18} />
+      <circle cx={sx} cy={sy} r={11 + heat * 9} fill={ember} opacity={heat * 0.3} />
+      <circle cx={sx} cy={sy} r={11 + heat * 4} fill={ember} opacity={heat * 0.45} />
+      <line className="rite-flow" x1={ax} y1={ay} x2={bx} y2={by} stroke={ember} strokeWidth={1.4 + heat * 1.2} strokeDasharray="2 5.5" opacity={Math.min(1, heat * 1.6)} />
     </>
   ) : null;
   const body = (
     <>
-      <line x1={ax} y1={ay} x2={bx} y2={by} stroke="currentColor" strokeWidth={0.9 + heat * 0.9} opacity={cold ? 1 : 0.8} strokeDasharray={!n.live && !seeking ? '3 3' : undefined} />
+      <line x1={ax} y1={ay} x2={bx} y2={by} stroke="currentColor" strokeWidth={0.9 + heat * 1.6} opacity={cold ? 1 : 0.8} strokeDasharray={!n.live && !seeking ? '3 3' : undefined} />
       <circle cx={sx} cy={sy} r={10} fill={disc} />
       <circle cx={sx} cy={sy} r={11} fill="none" stroke="currentColor" strokeWidth={1} />
       {rune(k * 2, sx, sy, 2, 'currentColor')}

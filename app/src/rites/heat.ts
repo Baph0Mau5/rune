@@ -2,7 +2,7 @@
 // (pure: no imports, so node can test it). Heats over seconds, cools over longer, so a busy device glows steadily
 // and a quiet one fades rather than blinking off.
 
-export const RISE_MS = 6000, FALL_MS = 15000;
+export const RISE_MS = 3000, FALL_MS = 15000;
 
 /** Data per minute to a target heat 0..1: a square-root curve, full at `full` a minute. */
 export function heatTarget(perMin: number, full: number): number {
