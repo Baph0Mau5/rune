@@ -4,7 +4,7 @@ import { Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View, Vie
 import { MONO, MONO_MED, PIXEL, useTheme } from './ui';
 import { inkOn, rgba, ritesOf } from './theme/palette';
 import { getTheme } from './theme/store';
-import { Glyph, RuneText, Ward } from './rites/kit';
+import { CornerCross, InscribedRule, RuneText, Sigil, Ward } from './rites/kit';
 import { glyphFor } from './rites/sections';
 import { IS_STEAM_DECK, IS_UCONSOLE } from './platform';
 
@@ -70,14 +70,15 @@ export function Panel({ children, style, tone }: { children: React.ReactNode; st
     return (
       <Ward lite style={{ flex: 1, minHeight: 0 }} tone={ruleCol}>
         <View style={[k.win, { backgroundColor: tn ? tn.body : t.glass, borderColor: tn ? tn.border : t.line2 }]}>
-          {head ? <View style={[k.winHead, dense && kd.winHead, k.grimHead, { borderBottomWidth: 1, borderColor: ruleCol }]}>
-            <Glyph i={glyphFor(title)} size={dense ? 8 : 10} color={tn ? tn.band : t.violet2} />
-            <View style={{ flex: 1, minWidth: 0 }}><InTitle.Provider value>{head}</InTitle.Provider></View></View> : null}
+          {head ? <><View style={[k.winHead, dense && kd.winHead, k.grimHead]}>
+            <Sigil i={glyphFor(title)} size={dense ? 6 : 8} color={tn ? tn.band : t.violet2} />
+            <View style={{ flex: 1, minWidth: 0 }}><InTitle.Provider value>{head}</InTitle.Provider></View></View>
+            <InscribedRule color={ruleCol} /></> : null}
           <WinMode.Provider value={false}>
             <ScrollView style={{ flex: 1 }} contentContainerStyle={[k.winBody, dense && kd.winBody, style as ViewStyle, { padding: dense ? 8 : 14 }]}>{rest}</ScrollView>
           </WinMode.Provider>
           <View pointerEvents="none" style={[k.grimInner, { borderColor: rgba(t.violet, 0.22) }]} />
-          {(['tl', 'tr', 'bl', 'br'] as const).map((c) => <View key={c} pointerEvents="none" style={[k.grimDot, { backgroundColor: t.violet2, [c[0] === 't' ? 'top' : 'bottom']: 2, [c[1] === 'l' ? 'left' : 'right']: 2 }]} />)}
+          {(['tl', 'tr', 'bl', 'br'] as const).map((c) => <CornerCross key={c} at={c} color={rgba(t.violet2, 0.8)} />)}
         </View>
       </Ward>
     );
@@ -222,7 +223,6 @@ export const k = StyleSheet.create({
   grimHead: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   grimTitle: { letterSpacing: 3 },
   grimInner: { position: 'absolute', left: 3, top: 3, right: 3, bottom: 3, borderWidth: 1 },
-  grimDot: { position: 'absolute', width: 2, height: 2 },
 });
 /** The dense overrides (useDense): the uConsole and other short windows. */
 export const kd = StyleSheet.create({

@@ -12,7 +12,7 @@ import { LevelUp } from './profile/levelup';
 import { Boot, canQuit, quitRune } from './boot';
 import { Backdrop } from './theme/backdrop';
 import { RiteToastHost } from './rites/toasts';
-import { Glyph } from './rites/kit';
+import { Sigil } from './rites/kit';
 import { GLYPH, glyphFor } from './rites/sections';
 import { ritesOf } from './theme/palette';
 import { getTheme } from './theme/store';
@@ -516,7 +516,7 @@ export function Hud() {
                 return (
                   <View style={[h.navItem, compact && { paddingVertical: 6 }, dense && h.navDense, { backgroundColor: active ? t.fg : lit ? t.hover : t.glass, borderColor: active ? t.fg : t.line }]}>
                     {grim ? <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, flexShrink: 1 }}>
-                      <Glyph i={GLYPH[p.id] ?? glyphFor(p.label)} size={dense ? 8 : 10} color={active ? t.ink : t.violet2} />
+                      <Sigil i={GLYPH[p.id] ?? glyphFor(p.label)} size={dense ? 6 : 7} color={active ? t.ink : t.violet2} />
                       <Text style={[h.navText, dense && h.navTextDense, { color: active ? '#000' : t.fg }]} numberOfLines={1}>{p.label.toUpperCase()}</Text>
                     </View> : <Text style={[h.navText, dense && h.navTextDense, { color: active ? '#000' : t.fg }]} numberOfLines={1}>{p.label.toUpperCase()}</Text>}
                     {active ? <Text style={[h.navText, dense && h.navTextDense, { color: '#000' }]}>→</Text> : null}

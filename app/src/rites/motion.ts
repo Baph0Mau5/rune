@@ -62,6 +62,10 @@ html[data-rite-hold] [class*="rite-"] { animation-play-state: paused !important;
 .rite-trace { stroke-dasharray: 1; animation: rite-trace 300ms linear both; }
 @keyframes rite-seal { 0% { opacity: 0; transform: translate(-50%, 50%) scale(.4); } 30% { opacity: 1; transform: translate(-50%, 50%) scale(1.5); } 100% { opacity: 0; transform: translate(-50%, 50%) scale(1); } }
 .rite-seal { animation: rite-seal 320ms ease-out 390ms both; }
+@keyframes rite-cool { from { stroke: var(--rite-ember); } to { stroke: var(--rite-blood); } }
+.rite-trace.rite-cool { animation: rite-trace 300ms linear both, rite-cool 600ms ease-in 300ms both; }
+@keyframes rite-rise { 0% { opacity: 0; transform: translateY(0); } 15% { opacity: 1; } 100% { opacity: 0; transform: translateY(-26px); } }
+.rite-rise { animation: rite-rise 800ms ease-out 420ms both; }
 `;
 
 let started = false;

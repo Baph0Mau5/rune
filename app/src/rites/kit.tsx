@@ -6,9 +6,9 @@ import React, { useLayoutEffect, useRef, useState } from 'react';
 import { StyleProp, Text, TextStyle, View, ViewStyle } from 'react-native';
 import Svg, { Circle as SvgCircle, G, Path, Rect } from 'react-native-svg';
 import { useTheme } from '../ui';
-import { rgba } from '../theme/palette';
+import { mix, rgba } from '../theme/palette';
 import { PIXEL_FONT } from '../theme/fonts';
-import { heptagram, runeCells } from './geometry';
+import { heptagram, runeCells, starPath } from './geometry';
 import { sync, useMotion, WEB } from './motion';
 
 const abs = { position: 'absolute' as const, left: 0, top: 0, right: 0, bottom: 0 };
@@ -99,6 +99,37 @@ function Beam({ c, rf, color }: { c: number; rf: number; color: string }) {
   }} />;
 }
 
+/** A rune inside a small ring, like the T-Display seal's node sigils. */
+export function Sigil({ i, size, color, fill }: { i: number; size: number; color: string; fill?: string }) {
+  const d = Math.round(size * 2.1);
+  return (
+    <View style={{ width: d, height: d, borderRadius: d / 2, borderWidth: 1, borderColor: color, backgroundColor: fill, alignItems: 'center', justifyContent: 'center' }}>
+      <Glyph i={i} size={size} color={color} />
+    </View>
+  );
+}
+
+/** A double rule with inscription ticks between its lines (web; a plain rule elsewhere). */
+export function InscribedRule({ color }: { color: string }) {
+  if (!WEB) return <View style={{ height: 1, backgroundColor: color }} />;
+  return (
+    <View style={{ height: 5, borderTopWidth: 1, borderBottomWidth: 1, borderColor: color }}>
+      <div style={{ position: 'absolute', inset: 0, opacity: 0.7, backgroundImage: `repeating-linear-gradient(90deg, ${color} 0 1px, transparent 1px 7px, ${color} 7px 8px, transparent 8px 24px)` }} />
+    </View>
+  );
+}
+
+/** A small cross, for a window's corners. */
+export function CornerCross({ color, at }: { color: string; at: 'tl' | 'tr' | 'bl' | 'br' }) {
+  const pos = { position: 'absolute' as const, [at[0] === 't' ? 'top' : 'bottom']: 1, [at[1] === 'l' ? 'left' : 'right']: 1, width: 7, height: 7 };
+  return (
+    <View pointerEvents="none" style={pos}>
+      <View style={{ position: 'absolute', left: 3, top: 0, width: 1, height: 7, backgroundColor: color }} />
+      <View style={{ position: 'absolute', left: 0, top: 3, width: 7, height: 1, backgroundColor: color }} />
+    </View>
+  );
+}
+
 /** A contact's flare, timed (once, when it mounts) to light as the beam crosses its angle. */
 function ContactFlare({ a, color, on }: { a: number; color: string; on: boolean }) {
   const [delay] = useState(() => sync(4000, a / 360));
@@ -165,7 +196,9 @@ export function Ward({ run, tone, lite, style, children }: {
     const id = setTimeout(() => setPlay((p) => (p === n ? null : p)), motion === 'calm' ? 200 : 950);
     return () => clearTimeout(id);
   }, [run]); // eslint-disable-line react-hooks/exhaustive-deps
-  const col = tone ?? t.violet;
+  // It burns in: an ember flash, the double star struck in blood over bone, a border traced in ember that cools to
+  // blood, an ember seal and a few embers rising from it (the T-Display's Grimoire roles; a tone replaces the ember).
+  const col = tone ?? t.acc, blood = mix(t.violet, t.bg, 0.3);
   const calm = motion === 'calm';
   const z = { position: 'absolute' as const, left: 0, top: 0, width: '100%', height: '100%' };
   return (
@@ -175,16 +208,21 @@ export function Ward({ run, tone, lite, style, children }: {
         ? <div key={play} className={calm ? undefined : 'rite-ward'} style={{ ...z, pointerEvents: 'none', zIndex: 40 }}>
             <div className="rite-unveil" style={{ ...z, background: rgba(t.bg, 0.92), animationDuration: calm ? '150ms' : lite ? '220ms' : '250ms', animationDelay: calm || lite ? '0ms' : '90ms' }} />
             {calm ? null : <>
-              {lite ? null : <div className="rite-wash" style={{ ...z, background: rgba(col, 0.28) }} />}
+              {lite ? null : <div className="rite-wash" style={{ ...z, background: `radial-gradient(ellipse at 50% 100%, ${rgba(col, 0.34)}, ${rgba(blood, 0.14)} 70%)` }} />}
               {lite ? null : <svg className="rite-strike" viewBox="-50 -50 100 100" preserveAspectRatio="xMidYMid meet" style={{ ...z, overflow: 'visible' }}>
-                <path d={heptagram(46, 0, 0)} fill="none" stroke={col} strokeWidth={1.5} vectorEffect="non-scaling-stroke" />
+                <path d={starPath(46, 0, 0, 2)} fill="none" stroke={rgba(t.fg, 0.5)} strokeWidth={1} vectorEffect="non-scaling-stroke" />
+                <path d={starPath(46, 0, 0, 3)} fill="none" stroke={blood} strokeWidth={1.5} vectorEffect="non-scaling-stroke" />
               </svg>}
               <svg viewBox="0 0 100 100" preserveAspectRatio="none" style={{ ...z, overflow: 'visible' }}>
                 {['M50 0 H0 V100 H50', 'M50 0 H100 V100 H50'].map((d) => (
-                  <path key={d} className="rite-trace" pathLength={1} d={d} fill="none" stroke={col} strokeWidth={2} vectorEffect="non-scaling-stroke" style={{ animationDelay: lite ? '0ms' : '90ms' }} />
+                  <path key={d} className="rite-trace rite-cool" pathLength={1} d={d} fill="none" stroke={blood} strokeWidth={2} vectorEffect="non-scaling-stroke"
+                    style={{ ['--rite-ember' as any]: col, ['--rite-blood' as any]: blood, animationDelay: lite ? '0ms, 300ms' : '90ms, 390ms' }} />
                 ))}
               </svg>
               {lite ? null : <div className="rite-seal" style={{ position: 'absolute', left: '50%', bottom: 0, padding: 2, background: t.bg }}><Glyph i={15} size={14} color={col} /></div>}
+              {lite ? null : [-9, 2, 11].map((dx, i) => (
+                <div key={dx} className="rite-rise" style={{ position: 'absolute', left: `calc(50% + ${dx}px)`, bottom: 10, width: 2, height: 2, background: col, animationDelay: `${420 + i * 90}ms` }} />
+              ))}
             </>}
           </div>
         : null}
