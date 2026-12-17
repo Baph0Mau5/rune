@@ -1,4 +1,4 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useLayoutEffect } from 'react';
 import { Platform, View } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
@@ -11,8 +11,9 @@ import { useTheme } from './src/ui';
 import { autoStartDongle } from './src/dongle';
 import { Hud } from './src/hud';
 import { RootGuard } from './src/pageguard';
-import { useThemeVersion } from './src/theme/store';
+import { getTheme, useThemeVersion } from './src/theme/store';
 import { Flare } from './src/theme/backdrop';
+import { applyFont } from './src/theme/fonts';
 
 export default function App() {
   useThemeVersion(); // a new theme re-renders everything (nothing below is memoised)
@@ -22,7 +23,12 @@ export default function App() {
     PlexMonoSemiBold: IBMPlexMono_600SemiBold, PlexSerifBold: IBMPlexSerif_700Bold,
     SpaceGrotesk: SpaceGrotesk_400Regular, SpaceGroteskMedium: SpaceGrotesk_500Medium, SpaceGroteskBold: SpaceGrotesk_700Bold,
     Silkscreen: Silkscreen_400Regular,
+    UmbravoxPixel: require('./assets/fonts/UmbravoxPixel.ttf'), // UMBRAVOX's pixel font and runes (tools/make-pixel-font.py)
   });
+  // The theme's font, put in place once Rune's own have loaded (so its rules come after theirs).
+  const font = getTheme().font;
+  const fontKey = font ? `${font.kind}:${font.name ?? ''}:${font.data?.length ?? 0}` : 'stock';
+  useLayoutEffect(() => { if (fontsLoaded) applyFont(getTheme().font); }, [fontsLoaded, fontKey]);
 
   useEffect(() => { autoStartDongle(); }, []); // desktop: reopen last GPS dongle
 
