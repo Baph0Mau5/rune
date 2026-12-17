@@ -15,35 +15,44 @@ Every change shows across the whole app at once (Rune is its own preview) and is
 | **Frame** | **Rune**, or **Grimoire**: UMBRAVOX-style windows (below). |
 | **Motion** | **Full**, **Calm** (reveals play once, nothing loops) or **Still**. A system "reduce motion" setting makes Full calm. |
 
-Start from a preset (Rune, Cryo, Ember, Bone, Blacklight, Biohazard, Signal Red, UMBRAVOX), change what you like,
+Start from a preset (Rune, Cryo, Ember, Bone, Blacklight, Biohazard, Signal Red, UMBRAVOX, GRIMOIRE), change what you like,
 then **name it** and **Save to My themes**. **Undo** steps back; **Back to stock Rune** is always there.
 
 ## UMBRAVOX rites
 
 UMBRAVOX's look and motion, redone for Rune. **War Rig › UMBRAVOX** always has them: the core's numbers as
-tiles with band stripes, the circle (a faint {7/3} heptagram, runes walking the band, the sweep) with the
-access points the core and its nodes heard in the last 60 seconds placed by signal strength, its nodes as
-marks on the outer bound, and the channels seen. The angle of a contact is a stable hash of its BSSID, not a
+tiles with band stripes, the **Grimoire Seal** from UMBRAVOX's T-Display coordinator, and the channels seen.
+The seal: an outer double ring and a ring of runes turning one way, a tick ring and an inner ring of runes
+turning the other, a blood {7/3} over a faint bone {7/2}, and an ember core with a blood glow behind it; the
+busier the core, the bigger the core, the brighter the star and glow, and the more embers rise. Each node is a
+rune in a small ring at a point of the star, joined to the seal by a line: it burns ember when it reports and
+cools to bone, and goes ash with a broken line after a minute unheard. The access points the core and its nodes
+heard in the last 60 seconds are sparks inside the star, placed by signal strength (ember when just heard). The
+seal is ash and still while the core is not driving. The angle of a contact is a stable hash of its BSSID, not a
 bearing: RSSI alone has no direction. A node joining, going quiet or coming back, and a drive beginning or
-ending, arrive as a **ward**: the card strikes, its border traces itself and closes with a seal, and the words
-surface out of runes. Joins in the first 10 seconds after a core connects are rolled into one ("8 NODES
+ending, arrive as a **ward**: it burns in with an ember flash and a blood star struck over a bone one, its
+border traces itself in ember and cools to blood, it closes with an ember seal and a few rising embers, and the
+words surface out of runes. Joins in the first 10 seconds after a core connects are rolled into one ("8 NODES
 ATTUNED").
 
 A theme can carry them anywhere:
 
-- **The circle behind every page**, large and faint.
+- **The seal behind every page**, large, faint and quiet.
 - **Titles surface out of runes** when a page opens.
 - **Alerts and node news arrive as wards** (alert pop-ups too).
 
-**Grimoire** frame: window titles lose the solid band and wear a rune and spaced capitals over a rule, the
-windows get corner marks and an inner border and arrive by a ward when their page opens, and every menu entry
-wears its page's rune. The **UMBRAVOX** preset is all of it at once, in UMBRAVOX's own colours and pixel font.
+**Grimoire** frame: window titles lose the solid band and wear a rune in a small ring and spaced capitals over
+a double rule with inscription ticks, the windows get crosses at their corners and an inner border and arrive by
+a ward when their page opens, and every menu entry wears its page's rune in a ring. The seal and the wards take
+their colours from the theme (ember is the accent, blood comes from identity, bone is the text colour), so they
+suit any theme. The **GRIMOIRE** preset is all of it in the T-Display's own palette (ground, bone, ember, blood,
+amber); the **UMBRAVOX** preset is the same in UMBRAVOX's lavender.
 
 Motion is cheap (CSS, nothing redrawn per frame) and pauses while Rune is hidden, not focused, or untouched for
 5 minutes.
 
 The runes, the heptagram and the pixel font are UMBRAVOX's, by Em3ritus (UMBRAVOX's `ui/runes.h`,
-`ui/hepta_geometry.h`, `ui/font5x7.cpp`): invented marks, not any real script.
+`ui/hepta_geometry.h`, `ui/font5x7.cpp`, and the seal from `ui/seal_render.h`): invented marks, not any real script.
 
 ## What stays Rune
 
@@ -104,7 +113,7 @@ When adding UI, take colours from `useTheme()`: `t.acc`, `t.ink` for text on an 
 hex in a component will not follow the theme. Colours that mean something in data (the map's
 Wi-Fi/Bluetooth/LoRa markers, the device art) stay fixed on purpose.
 - `app/src/rites/`: the rites. `geometry.ts` (pure: runes, heptagram, dial placement, spectrum), `events.ts`
-  (pure: when a rite plays), `kit.tsx` (Circle, Ward, RuneText, Candle, Glyph), `motion.ts` (Full/Calm/Still,
+  (pure: when a rite plays), `kit.tsx` (Circle, Ward, RuneText, Candle, Glyph, Sigil), `seal.tsx` (the Grimoire Seal), `motion.ts` (Full/Calm/Still,
   the CSS keyframes and the pause gate), `toasts.tsx` (the ward pop-ups), `sections.ts` (a rune per page).
   Tests: `node --test app/src/rites/*.test.mjs`. Dev pages in the web build: `?rites=1` (every rite) and
   `?rites=tab` (a made-up core on War Rig › UMBRAVOX); `tools/shot.mjs` screenshots them.
