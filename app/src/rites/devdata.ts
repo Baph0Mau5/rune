@@ -39,3 +39,17 @@ export function devBoard(): BoardLive {
     log: ['umbravox/2.0.1 core up', 'node A1B2 joined', 'node C3D4 joined', 'stream on'],
   };
 }
+
+/** Dev only (?rites=home): made-up devices for the seal behind the pages; one is heard every 2 s, one has dropped. */
+export const DEV_HOME = typeof location !== 'undefined' && /[?&]rites=home\b/.test(location.search);
+export function devHomeBoards(): { address: string; status: string; heardAt?: number; rate?: { wifi: number; ble: number } }[] {
+  if (!DEV_HOME) return [];
+  const now = Date.now();
+  return [
+    { address: 'dev:core', status: 'connected', heardAt: Math.floor(now / 2000) * 2000, rate: { wifi: 180, ble: 30 } },
+    { address: 'dev:flipper', status: 'connected', heardAt: now - 9000 },
+    { address: 'dev:biscuit', status: 'connected', heardAt: Math.floor(now / 5000) * 5000 },
+    { address: 'dev:node', status: 'lost', heardAt: now - 120000 },
+    { address: 'dev:usb', status: 'connected', heardAt: now - 3000 },
+  ];
+}

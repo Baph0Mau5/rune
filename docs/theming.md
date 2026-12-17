@@ -37,7 +37,9 @@ ATTUNED").
 
 A theme can carry them anywhere:
 
-- **The seal behind every page**, large, faint and quiet.
+- **The seal behind every page**, large and faint, with a sigil for each of Rune's devices in two columns
+  either side (as on the T-Display): it burns when the device is heard, and goes ash with a broken line when the
+  device drops; a device keeps its place while it stays. Up to seven.
 - **Titles surface out of runes** when a page opens.
 - **Alerts and node news arrive as wards** (alert pop-ups too).
 

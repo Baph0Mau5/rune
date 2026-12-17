@@ -1,11 +1,15 @@
 // What sits behind Rune's pages, from the theme: the stock art, the ungraded art, a solid colour, a
 // gradient or the user's own picture, a tint over it, and the veil a section draws over it. Plus the
 // "flare" overlays (scanlines, vignette, grain) that sit over everything.
-import React from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Image, Platform, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { ritesOf, type Background, type Effects } from './palette';
 import { Seal } from '../rites/seal';
+import { sealNodesOf } from '../rites/devices';
+import { activityOf } from '../rites/geometry';
+import { getLink } from '../boards/link';
+import { devHomeBoards } from '../rites/devdata';
 import { getPalette, useThemeSpec } from './store';
 
 // The Baph0Mau5 art: as regraded for the 2026-12-09 redesign, and as drawn.
@@ -51,10 +55,19 @@ export function Backdrop({ veiled }: { veiled: boolean }) {
 /** The circle rite: UMBRAVOX's figure, large and faint, behind every page (above the background, under the panels). */
 function BackCircle() {
   const { width, height } = useWindowDimensions();
+  // Rune's devices as sigils around the seal, like the T-Display's nodes: read once a second (not on every link
+  // event: a board's data lines change the link state many times a second).
+  const [, setTick] = useState(0);
+  useEffect(() => { const i = setInterval(() => setTick((x) => x + 1), 1000); return () => clearInterval(i); }, []);
+  const slots = useRef<string[]>([]);
+  const boards = [...Object.values(getLink().boards), ...devHomeBoards()];
+  const { nodes, slots: next } = sealNodesOf(boards, slots.current);
+  slots.current = next;
+  const perMin = boards.reduce((n, b) => n + (b.status === 'connected' ? b.rate?.wifi ?? 0 : 0), 0);
   return (
     <View style={[StyleSheet.absoluteFill, { alignItems: 'center', justifyContent: 'center', opacity: 0.16, overflow: 'hidden' }]} pointerEvents="none">
-      {/* The seal, quiet and without sigils: its outer ring spans about 85% of the shorter side. */}
-      <Seal size={Math.round(Math.min(width, height) * 1.5)} activity={0.05} />
+      {/* The seal: its outer ring spans about 85% of the shorter side, the sigils sit in columns either side. */}
+      <Seal size={Math.round(Math.min(width, height) * 1.5)} activity={Math.max(0.05, activityOf(perMin))} nodes={nodes} columns />
     </View>
   );
 }

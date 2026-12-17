@@ -17,6 +17,8 @@ import { useMotion, WEB } from './motion';
 
 const EXTENT = 142; // half the drawing, in seal units: sigils at 128 with radius 11
 const SIG_R = 128, BURN_MS = 1200;
+// The T-Display's columns: four on the left, then three on the right (seal units).
+const COLUMN_AT: [number, number][] = [[-114, -63], [-114, -21], [-114, 21], [-114, 63], [114, -42], [114, 0], [114, 42]];
 
 export type SealNode = { key: string; live: boolean; flareAt?: number };
 
@@ -37,8 +39,10 @@ function rune(i: number, x: number, y: number, s: number, fill: string, key?: Re
 const svgBox = { position: 'absolute' as const, left: 0, top: 0, width: '100%', height: '100%', overflow: 'visible' as const };
 const VB = `${-EXTENT} ${-EXTENT} ${EXTENT * 2} ${EXTENT * 2}`;
 
-export function Seal({ size, activity = 0, seeking, nodes = [], contacts = [] }: {
+export function Seal({ size, activity = 0, seeking, nodes = [], contacts = [], columns }: {
   size: number; activity?: number; seeking?: boolean; nodes?: SealNode[]; contacts?: Contact[];
+  /** Sigils in two columns either side of the seal (the T-Display's arrangement, for wide spaces), not on the star. */
+  columns?: boolean;
 }) {
   const t = useTheme();
   const motion = useMotion();
@@ -73,7 +77,7 @@ export function Seal({ size, activity = 0, seeking, nodes = [], contacts = [] }:
           return <rect key={p.key} x={x - 0.9} y={y - 0.9} width={1.8} height={1.8} fill={fresh ? ember : bone} opacity={fresh ? 1 : Math.max(0.2, 0.7 - (p.age / 60) * 0.5)} />;
         })}
         {/* node sigils and their lines */}
-        {shown.map((n, k) => <Sigil key={n.key} k={k} n={n} now={now} seeking={!!seeking} bone={bone} ember={ember} ash={ash} disc={disc} />)}
+        {shown.map((n, k) => <Sigil key={n.key} at={columns ? COLUMN_AT[k] : pol(SIG_R, sigilAngle(k))} k={k} n={n} now={now} seeking={!!seeking} bone={bone} ember={ember} ash={ash} disc={disc} />)}
         {/* the ember core */}
         {seeking ? null : <g className={live ? 'rite-candle' : undefined}>
           {act > 0.16 ? <circle r={2 + act * 6.4 + 3} fill="none" stroke={mix(ash, blood, 0.7)} strokeWidth={0.9} /> : null}
@@ -103,11 +107,12 @@ export function Seal({ size, activity = 0, seeking, nodes = [], contacts = [] }:
 }
 
 /** One node: a rune in a small circle at heptagram point k, and its line to the seal. A fresh report burns it. */
-function Sigil({ k, n, now, seeking, bone, ember, ash, disc }: {
-  k: number; n: SealNode; now: number; seeking: boolean; bone: string; ember: string; ash: string; disc: string;
+function Sigil({ at, k, n, now, seeking, bone, ember, ash, disc }: {
+  at: [number, number]; k: number; n: SealNode; now: number; seeking: boolean; bone: string; ember: string; ash: string; disc: string;
 }) {
-  const a = sigilAngle(k);
-  const [sx, sy] = pol(SIG_R, a), [ax, ay] = pol(SIG_R - 11, a), [bx, by] = pol(80, a);
+  // The line runs from the sigil's edge to the outer ring, along the way to the centre.
+  const [sx, sy] = at, len = Math.hypot(sx, sy) || 1, ux = sx / len, uy = sy / len;
+  const ax = sx - ux * 11, ay = sy - uy * 11, bx = ux * 80, by = uy * 80;
   const cold = !n.live || seeking;
   const burning = !cold && n.flareAt != null && now - n.flareAt < BURN_MS;
   const body = (
