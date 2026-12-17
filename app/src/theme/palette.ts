@@ -106,6 +106,27 @@ export type Theme = {
   effects: Effects;
   /** Exact values for derived colours (the stock theme pins Rune's shipped palette). Cleared when a seed changes. */
   pins?: Partial<Record<PinKey, string>>;
+  // UMBRAVOX rites (all optional; absent = off, so stock and older themes are untouched)
+  /** Which rites bleed into the whole app. */
+  rites?: Rites;
+  /** How much the rites move. */
+  motion?: Motion;
+  /** Rune's own chrome, or the Grimoire frame (UMBRAVOX-style panels, headings and menu). */
+  frame?: Frame;
+  /** The typeface: Rune's, UMBRAVOX's pixel font, or the user's own file (web and desktop only). */
+  font?: FontPick;
+};
+
+export type Rites = { circle: boolean; runeText: boolean; wards: boolean };
+export type Motion = 'full' | 'calm' | 'off';
+export type Frame = 'rune' | 'grimoire';
+export type FontPick = { kind: 'stock' | 'pixel' | 'file'; data?: string; name?: string };
+export const NO_RITES: Rites = { circle: false, runeText: false, wards: false };
+export const ritesOf = (t: Theme): Rites => t.rites ?? NO_RITES;
+/** The motion to use: the theme's (default full), calmed when the system asks for reduced motion. */
+export const motionOf = (t: Theme, reduced: boolean): Motion => {
+  const m = t.motion ?? 'full';
+  return reduced && m === 'full' ? 'calm' : m;
 };
 
 /** Everything Rune paints with. The first block keeps the names ui.tsx always had. */
@@ -218,6 +239,10 @@ export const PRESETS: Theme[] = [
     { kind: 'gradient', from: '#060A06', to: '#132211', angle: 200, dim: 0.65 }, { effects: { ...FX0, grain: true, scanlines: true } }),
   preset('Signal Red', { bg: '#0A0607', text: '#F0E4E4', accent: '#FF2D3D', identity: '#FF8FA0', alert: '#FFC13D', error: '#FFFFFF' },
     { kind: 'stock', tint: '#FF0022', tintAmt: 0.2, dim: 0.84 }, { effects: { ...FX0, vignette: true } }),
+  // UMBRAVOX's own palette (its ui/palette.cpp), its rites, the Grimoire frame and its pixel font.
+  preset('UMBRAVOX', { bg: '#07040E', text: '#F2E8FF', accent: '#D6C2FF', identity: '#9D7BFF', alert: '#F59E0B', error: '#EF4444' },
+    { kind: 'gradient', from: '#07040E', to: '#180F2C', angle: 180, dim: 0.7 },
+    { author: 'UMBRAVOX', effects: { ...FX0, scanlines: true }, rites: { circle: true, runeText: true, wards: true }, motion: 'full', frame: 'grimoire', font: { kind: 'pixel' } }),
 ];
 
 // ---------- checks ----------
@@ -279,6 +304,8 @@ const col = (v: unknown, dflt: string) => {
 };
 const IMG = /^data:image\/(png|jpe?g|webp);base64,[A-Za-z0-9+/=]+$/;
 const MAX_IMAGE = 6_000_000; // characters of data: URL
+const FONT = /^data:(font\/(ttf|otf|woff2?)|application\/(x-font-ttf|x-font-otf|font-woff|font-woff2|octet-stream));base64,[A-Za-z0-9+/=]+$/;
+const MAX_FONT = 1_400_000; // characters of data: URL (about 1 MB of font)
 
 /** A theme from text someone pasted or a file they opened. Unknown fields are dropped, bad values replaced. */
 export function parseTheme(text: string): { ok: true; theme: Theme } | { ok: false; error: string } {
@@ -311,6 +338,14 @@ export function parseTheme(text: string): { ok: true; theme: Theme } | { ok: fal
       else if (/^rgba\(\d{1,3}, \d{1,3}, \d{1,3}, (0|1|0?\.\d+)\)$/.test(v)) pins[k] = v;
     }
     if (Object.keys(pins).length) theme.pins = pins;
+  }
+  if (j.rites && typeof j.rites === 'object') theme.rites = { circle: j.rites.circle === true, runeText: j.rites.runeText === true, wards: j.rites.wards === true };
+  if (['full', 'calm', 'off'].includes(j.motion)) theme.motion = j.motion;
+  if (['rune', 'grimoire'].includes(j.frame)) theme.frame = j.frame;
+  const f = j.font;
+  if (f && typeof f === 'object') {
+    if (f.kind === 'stock' || f.kind === 'pixel') theme.font = { kind: f.kind };
+    else if (f.kind === 'file' && typeof f.data === 'string' && f.data.length <= MAX_FONT && FONT.test(f.data)) theme.font = { kind: 'file', data: f.data, name: str(f.name, 40, 'Font') || 'Font' };
   }
   return { ok: true, theme };
 }
