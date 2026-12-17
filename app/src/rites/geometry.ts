@@ -30,15 +30,26 @@ export function runeCells(i: number): [number, number][] {
   return out;
 }
 
-/** An SVG path for the {7/3} heptagram on a circle of radius r: seven points, each joined to the one three along. */
-export function heptagram(r: number, cx: number, cy: number): string {
+/** An SVG path for the {7/step} star on a circle of radius r, first point north: seven points, each joined to the one
+ * `step` along. UMBRAVOX's dial is inscribed with {7/3}; the Grimoire Seal lays a faint {7/2} under it. */
+export function starPath(r: number, cx: number, cy: number, step: 2 | 3): string {
   const pt = (k: number) => {
     const a = (-90 + (k * 360) / 7) * (Math.PI / 180);
     return `${(cx + r * Math.cos(a)).toFixed(3)} ${(cy + r * Math.sin(a)).toFixed(3)}`;
   };
   let d = '';
-  for (let i = 0; i < 7; i++) d += `${i ? 'L' : 'M'}${pt((i * 3) % 7)} `;
+  for (let i = 0; i < 7; i++) d += `${i ? 'L' : 'M'}${pt((i * step) % 7)} `;
   return d + 'Z';
+}
+/** The {7/3} heptagram. */
+export const heptagram = (r: number, cx: number, cy: number) => starPath(r, cx, cy, 3);
+
+/** Where node k's sigil sits around the seal: the heptagram's k-th point (degrees clockwise from north). */
+export const sigilAngle = (k: number) => (k * 360) / 7;
+
+/** How busy a core is, 0..1, from its Wi-Fi rows per minute (a square-root curve, full at 400 a minute). */
+export function activityOf(perMin: number): number {
+  return Number.isFinite(perMin) && perMin > 0 ? Math.min(1, Math.sqrt(perMin / 400)) : 0;
 }
 
 /** A BSSID as bare lowercase hex digits, so any spelling of the same address agrees. */

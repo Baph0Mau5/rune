@@ -1,7 +1,7 @@
 // node --test app/src/rites/geometry.test.mjs
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { RUNES, runeCells, heptagram, bssidKey, bssidAngle, rssiRadius, bandOf, spectrum } from './geometry.ts';
+import { RUNES, runeCells, heptagram, starPath, sigilAngle, activityOf, bssidKey, bssidAngle, rssiRadius, bandOf, spectrum } from './geometry.ts';
 
 test('16 runes, each 5 rows of 5 bits', () => {
   assert.equal(RUNES.length, 16);
@@ -49,4 +49,29 @@ test('bandOf and spectrum bin channels, ignoring the unknown', () => {
   assert.equal(s.g24[0], 2); assert.equal(s.g24[12], 1);
   assert.equal(s.g24.reduce((a, b) => a + b, 0), 3);
   assert.deepEqual(s.g5, [{ ch: 36, n: 2 }, { ch: 165, n: 1 }]);
+});
+
+const verts = (d) => [...d.matchAll(/[ML]\s*(-?[\d.]+)[ ,](-?[\d.]+)/g)].map((m) => [+m[1], +m[2]]);
+const pointIndex = ([x, y]) => Math.round((((Math.atan2(x, -y) * 180) / Math.PI + 360) % 360) / (360 / 7)) % 7;
+
+test('starPath draws {7/2} and {7/3}: seven points, visited in their order', () => {
+  const two = verts(starPath(100, 0, 0, 2)), three = verts(starPath(100, 0, 0, 3));
+  assert.deepEqual(two.map(pointIndex), [0, 2, 4, 6, 1, 3, 5]);
+  assert.deepEqual(three.map(pointIndex), [0, 3, 6, 2, 5, 1, 4]);
+  assert.equal(starPath(100, 50, 60, 3), heptagram(100, 50, 60));
+});
+
+test('sigilAngle: the node sigils sit at the heptagram points', () => {
+  assert.equal(sigilAngle(0), 0);
+  assert.ok(Math.abs(sigilAngle(1) - 360 / 7) < 1e-9);
+  assert.equal(new Set(Array.from({ length: 7 }, (_, k) => sigilAngle(k))).size, 7);
+});
+
+test('activityOf: rows per minute to 0..1, full at 400', () => {
+  assert.equal(activityOf(0), 0);
+  assert.equal(activityOf(100), 0.5);
+  assert.equal(activityOf(400), 1);
+  assert.equal(activityOf(900), 1);
+  assert.equal(activityOf(NaN), 0);
+  assert.equal(activityOf(-5), 0);
 });

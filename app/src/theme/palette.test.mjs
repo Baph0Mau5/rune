@@ -176,3 +176,15 @@ test('the UMBRAVOX preset wears every rite', () => {
   assert.equal(u.colors.identity, '#9D7BFF');
   assert.equal(checkTheme(u).filter((c) => c.level === 'bad').length, 0);
 });
+
+test('the GRIMOIRE preset is the T-Display palette, wearing every rite', () => {
+  const g = PRESETS.find((p) => p.name === 'GRIMOIRE');
+  assert.ok(g);
+  assert.equal(g.colors.bg, '#030203');
+  assert.equal(g.colors.text, '#C9B897');
+  assert.equal(g.colors.accent, '#E0412A');
+  assert.deepEqual(g.rites, { circle: true, runeText: true, wards: true });
+  assert.equal(g.frame, 'grimoire');
+  assert.deepEqual(g.font, { kind: 'pixel' });
+  assert.equal(checkTheme(g).filter((c) => c.level === 'bad').length, 0);
+});
