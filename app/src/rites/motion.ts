@@ -47,6 +47,8 @@ html[data-rite-hold] [class*="rite-"] { animation-play-state: paused !important;
 .rite-burn { animation: rite-burn 1.2s ease-out both; }
 @keyframes rite-ember { 0% { transform: translateY(0); opacity: 1; } 100% { transform: translateY(-24px); opacity: 0; } }
 .rite-ember { animation: rite-ember 2s linear infinite; transform-box: fill-box; }
+@keyframes rite-flow { to { stroke-dashoffset: -7.5; } }
+.rite-flow { animation: rite-flow .6s linear infinite; }
 @keyframes rite-flicker { 0%, 100% { opacity: .5; } 30% { opacity: .75; } 55% { opacity: .42; } 80% { opacity: .68; } }
 .rite-flicker { animation: rite-flicker 7.1s linear infinite; }
 @keyframes rite-ward { 0%, 70% { opacity: 1; } 100% { opacity: 0; } }

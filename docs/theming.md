@@ -40,6 +40,9 @@ A theme can carry them anywhere:
 - **The seal behind every page**, large and faint, with a sigil for each of Rune's devices in two columns
   either side (as on the T-Display): it burns when the device is heard, and goes ash with a broken line when the
   device drops; a device keeps its place while it stays. Up to seven.
+  A sigil also builds heat while its device pulls in data (and cools when it stops): it turns from bone toward
+  ember, gathers a glow, and sparks run down its line into the seal. Nodes on the UMBRAVOX tab heat the same way
+  from how often they report.
 - **Titles surface out of runes** when a page opens.
 - **Alerts and node news arrive as wards** (alert pop-ups too).
 

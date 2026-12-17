@@ -7,6 +7,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { ritesOf, type Background, type Effects } from './palette';
 import { Seal } from '../rites/seal';
 import { sealNodesOf } from '../rites/devices';
+import { heatTick } from '../rites/heat';
 import { activityOf } from '../rites/geometry';
 import { getLink } from '../boards/link';
 import { devHomeBoards } from '../rites/devdata';
@@ -63,11 +64,18 @@ function BackCircle() {
   const boards = [...Object.values(getLink().boards), ...devHomeBoards()];
   const { nodes, slots: next } = sealNodesOf(boards, slots.current);
   slots.current = next;
+  // Heat: a device's stated rate if it has one, else how often it is heard.
+  const heat = useRef({ heats: {} as Record<string, number>, marks: {} as Record<string, number>, at: Date.now() });
+  const now = Date.now();
+  const readings = boards.filter((b) => b.status !== 'off').map((b) => (b.status === 'connected' && b.rate ? { key: b.address, perMin: b.rate.wifi + b.rate.ble } : { key: b.address, mark: b.heardAt ?? 0 }));
+  const h = heatTick(heat.current.heats, heat.current.marks, readings, now - heat.current.at, 400);
+  if (h.advanced) heat.current = { heats: h.heats, marks: h.marks, at: now };
+  const hot = nodes.map((n) => ({ ...n, heat: h.heats[n.key] }));
   const perMin = boards.reduce((n, b) => n + (b.status === 'connected' ? b.rate?.wifi ?? 0 : 0), 0);
   return (
     <View style={[StyleSheet.absoluteFill, { alignItems: 'center', justifyContent: 'center', opacity: 0.16, overflow: 'hidden' }]} pointerEvents="none">
       {/* The seal: its outer ring spans about 85% of the shorter side, the sigils sit in columns either side. */}
-      <Seal size={Math.round(Math.min(width, height) * 1.5)} activity={Math.max(0.05, activityOf(perMin))} nodes={nodes} columns />
+      <Seal size={Math.round(Math.min(width, height) * 1.5)} activity={Math.max(0.05, activityOf(perMin))} nodes={hot} columns />
     </View>
   );
 }

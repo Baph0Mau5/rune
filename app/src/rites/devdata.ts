@@ -32,7 +32,7 @@ export function devBoard(): BoardLive {
     stat: { wifi: 1665 + (up % 50), ble: 2903 + (up % 20), up, ch: 6, run: true }, rate: { wifi: Math.floor(now / 2000) % 2 ? 400 : 20, ble: 40 }, run: true,
     cluster: { role: 'core', linked: true, nodes: 3 },
     cnodes: {
-      A1B2: { id: 'A1B2', rx: 812, lastAt: Math.floor(now / 2000) * 2000 },
+      A1B2: { id: 'A1B2', rx: 800 + Math.floor(now / 2000), lastAt: Math.floor(now / 2000) * 2000 },
       C3D4: { id: 'C3D4', rx: 455, lastAt: now - 9000 },
       E5F6: { id: 'E5F6', rx: 61, lastAt: now - 95000 },
     },

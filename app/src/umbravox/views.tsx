@@ -7,7 +7,7 @@
 // GhostLink (desktop/ghostlink.js turns that into Biscuit lines). Either way it exports the Wi-Fi access
 // points it and its nodes saw in the last 60 s, and Rune positions them with its own GPS fix.
 // Protocol notes: docs/protocols/mochinet-and-umbravox.md.
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { Body, Cell, Heading, HudButton, Leader, Panel, Rule, Screen, Tag, useDense } from '../hudkit';
 import { MONO_MED, SANS_BOLD, useTheme } from '../ui';
@@ -18,6 +18,7 @@ import { getFeed, subscribeFeed, FeedAp } from '../drive/feed';
 import { activityOf, bandOf, bssidAngle, rssiRadius, spectrum } from '../rites/geometry';
 import { Candle, RuneText } from '../rites/kit';
 import { Seal } from '../rites/seal';
+import { heatTick } from '../rites/heat';
 import { DEV_TAB, devBoard, startDevFeed } from '../rites/devdata';
 
 function useLinkState(): LinkState {
@@ -224,7 +225,13 @@ function CoreRite({ b }: { b: BoardLive }) {
   const five = mine.filter((a) => bandOf(a.ch) === '5').length;
   const contacts = mine.map((a) => ({ key: a.bssid, a: bssidAngle(a.bssid, SEED), r: rssiRadius(a.rssi, 1), color: bandOf(a.ch) === '5' ? t.acc : t.violet2, age: (now - a.last) / 1000 }));
   // Node sigils in a stable order (by id), so a node keeps its point of the star.
-  const nodes = Object.values(b.cnodes ?? {}).sort((x, y) => x.id.localeCompare(y.id)).map((n) => ({ key: n.id, live: now - n.lastAt < WINDOW_MS, flareAt: n.lastAt }));
+  const cn = Object.values(b.cnodes ?? {}).sort((x, y) => x.id.localeCompare(y.id));
+  // Heat from each node's report count: the more it reports, the hotter its sigil (full at 30 reports a minute).
+  const heat = useRef({ heats: {} as Record<string, number>, marks: {} as Record<string, number>, at: Date.now() });
+  const tNow = Date.now();
+  const h = heatTick(heat.current.heats, heat.current.marks, cn.map((n) => ({ key: n.id, count: n.rx })), tNow - heat.current.at, 30);
+  if (h.advanced) heat.current = { heats: h.heats, marks: h.marks, at: tNow };
+  const nodes = cn.map((n) => ({ key: n.id, live: now - n.lastAt < WINDOW_MS, flareAt: n.lastAt, heat: h.heats[n.id] }));
   const tileW = dense ? 116 : 148;
   const size = Math.round(Math.max(160, Math.min(dense ? 260 : 380, w - tileW - 14)));
   return (

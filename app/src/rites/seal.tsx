@@ -20,7 +20,8 @@ const SIG_R = 128, BURN_MS = 1200;
 // The T-Display's columns: four on the left, then three on the right (seal units).
 const COLUMN_AT: [number, number][] = [[-114, -63], [-114, -21], [-114, 21], [-114, 63], [114, -42], [114, 0], [114, 42]];
 
-export type SealNode = { key: string; live: boolean; flareAt?: number };
+/** heat 0..1: how hard the node is pulling in data lately (rites/heat.ts); a hotter sigil glows toward ember. */
+export type SealNode = { key: string; live: boolean; flareAt?: number; heat?: number };
 
 const pol = (r: number, deg: number): [number, number] => {
   const a = (deg * Math.PI) / 180;
@@ -115,16 +116,27 @@ function Sigil({ at, k, n, now, seeking, bone, ember, ash, disc }: {
   const ax = sx - ux * 11, ay = sy - uy * 11, bx = ux * 80, by = uy * 80;
   const cold = !n.live || seeking;
   const burning = !cold && n.flareAt != null && now - n.flareAt < BURN_MS;
+  // Heat: the sigil's resting colour moves from bone toward ember, a glow gathers behind it, its line thickens and
+  // sparks run down the line into the seal (CSS at a fixed speed; only their strength follows the heat).
+  const heat = cold ? 0 : Math.max(0, Math.min(1, n.heat ?? 0));
+  const rest = heat ? mix(bone, ember, heat * 0.85) : bone;
+  const glow = heat > 0.02 ? (
+    <>
+      <circle cx={sx} cy={sy} r={11 + heat * 9} fill={ember} opacity={heat * 0.22} />
+      <circle cx={sx} cy={sy} r={11 + heat * 4} fill={ember} opacity={heat * 0.25} />
+      <line className="rite-flow" x1={ax} y1={ay} x2={bx} y2={by} stroke={ember} strokeWidth={1.4} strokeDasharray="1.5 6" opacity={Math.min(1, heat * 1.3)} />
+    </>
+  ) : null;
   const body = (
     <>
-      <line x1={ax} y1={ay} x2={bx} y2={by} stroke="currentColor" strokeWidth={0.9} opacity={cold ? 1 : 0.8} strokeDasharray={!n.live && !seeking ? '3 3' : undefined} />
+      <line x1={ax} y1={ay} x2={bx} y2={by} stroke="currentColor" strokeWidth={0.9 + heat * 0.9} opacity={cold ? 1 : 0.8} strokeDasharray={!n.live && !seeking ? '3 3' : undefined} />
       <circle cx={sx} cy={sy} r={10} fill={disc} />
       <circle cx={sx} cy={sy} r={11} fill="none" stroke="currentColor" strokeWidth={1} />
       {rune(k * 2, sx, sy, 2, 'currentColor')}
     </>
   );
-  if (burning) return <Burn key={n.flareAt} at={n.flareAt!} now={now} ember={ember} bone={bone}>{body}</Burn>;
-  return <g style={{ color: cold ? ash : bone }}>{body}</g>;
+  if (burning) return <>{glow}<Burn key={n.flareAt} at={n.flareAt!} now={now} ember={ember} bone={rest}>{body}</Burn></>;
+  return <>{glow}<g style={{ color: cold ? ash : rest }}>{body}</g></>;
 }
 
 /** One burn, for one report: keyed on the report's time, so each report mounts a new one, whose delay (how far into
