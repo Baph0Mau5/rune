@@ -1,7 +1,7 @@
 // Screenshots of Rune's web build for checking a change: drive headless Chrome over CDP, optionally seed a
 // theme, click through by visible text, screenshot. Serve a web export first (npx expo export --platform web,
 // then python3 -m http.server 8765 -d app/dist). Usage: node tools/shot.mjs out.png [themeJsonFile|-] [text to click]...
-// Steps: @wait<ms>, @reload, @key:<Key>, @file:<path> (the next file chooser gets it). RUNE_URL overrides the address.
+// Steps: @wait<ms>, @reload, @key:<Key>, @eval:<js> (prints the value), @file:<path> (the next file chooser gets it). RUNE_URL overrides the address.
 import { spawn } from 'node:child_process';
 import { readFileSync, writeFileSync, mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -38,6 +38,7 @@ for (const c of clicks) {
   if (c.startsWith('@wait')) { await sleep(+c.slice(5)); continue; }
   if (c.startsWith('@file:')) { fileFor = c.slice(6); await send('Page.setInterceptFileChooserDialog', { enabled: true }); continue; }
   if (c.startsWith('@reload')) { await send('Page.reload'); await sleep(3500); await key('Enter', 'Enter'); await sleep(1200); continue; }
+  if (c.startsWith('@eval:')) { logs.push('EVAL ' + JSON.stringify(await ev(c.slice(6)))); continue; }
   if (c.startsWith('@key:')) { await key(c.slice(5), c.slice(5)); await sleep(500); continue; }
   const rect = await ev(`(() => { const want = ${JSON.stringify(c)}; const all = [...document.querySelectorAll('div,span')].filter(e => e.offsetParent !== null && e.textContent.trim() === want);
     const el = all.sort((a,b)=>a.querySelectorAll('*').length-b.querySelectorAll('*').length)[0]; if (!el) return null; const r = el.getBoundingClientRect(); return { x: r.x + r.width/2, y: r.y + r.height/2 }; })()`);

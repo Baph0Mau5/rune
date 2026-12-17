@@ -14,6 +14,8 @@ import { RootGuard } from './src/pageguard';
 import { getTheme, useThemeVersion } from './src/theme/store';
 import { Flare } from './src/theme/backdrop';
 import { applyFont } from './src/theme/fonts';
+import { startMotionGate } from './src/rites/motion';
+import { RitesSampler, SAMPLER } from './src/rites/sampler';
 
 export default function App() {
   useThemeVersion(); // a new theme re-renders everything (nothing below is memoised)
@@ -30,6 +32,7 @@ export default function App() {
   const fontKey = font ? `${font.kind}:${font.name ?? ''}:${font.data?.length ?? 0}` : 'stock';
   useLayoutEffect(() => { if (fontsLoaded) applyFont(getTheme().font); }, [fontsLoaded, fontKey]);
 
+  useEffect(() => { startMotionGate(); }, []); // the rites' stylesheet and the pause gate (web)
   useEffect(() => { autoStartDongle(); }, []); // desktop: reopen last GPS dongle
 
   // Desktop: thin dark scrollbars instead of Chromium's white ones (lime while dragged/hovered).
@@ -45,6 +48,7 @@ export default function App() {
   }, [t.mute, t.acc]);
 
   if (!fontsLoaded) return <View style={{ flex: 1, backgroundColor: t.bg }} />;
+  if (SAMPLER) return <RitesSampler />; // dev: ?rites=1
 
   return (
     <SafeAreaProvider>
