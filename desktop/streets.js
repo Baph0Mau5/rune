@@ -11,7 +11,7 @@ const path = require('path');
 const { spawn, execFile } = require('child_process');
 const { Worker } = require('worker_threads');
 const { dialog } = require('electron');
-const { OVERPASS_CLASSES, MAJOR_CLASSES, tilesIn, tileBox, tileFile, routeTiles } = require('./streets/common');
+const { OVERPASS_CLASSES, MAJOR_CLASSES, tileOf, tilesIn, tileBox, tileFile, routeTiles } = require('./streets/common');
 const osint = require('./osint');
 
 const CATALOG_URL = 'https://download.geofabrik.de/index-v1-nogeom.json';
@@ -221,20 +221,37 @@ async function overpassTile(key, signal, major = false) {
 function haveTile(key) { try { fs.accessSync(tileFile(dirs.tiles, key)); return true; } catch { return false; } }
 function haveMajor(key) { if (haveTile(key)) return true; try { fs.accessSync(tileFile(dirs.major, key)); return true; } catch { return false; } }
 
-function estimate([s, w, n, e]) {
-  const keys = tilesIn(s, w, n, e);
-  const missing = keys.filter((k) => !haveTile(k));
+// Tiles a box touches, counted without listing them: zoomed out over a country that is millions.
+function tileCount(s, w, n, e) {
+  const [y0, x0] = tileOf(s, w), [y1, x1] = tileOf(n, e);
+  return Math.max(0, y1 - y0 + 1) * Math.max(0, x1 - x0 + 1);
+}
+
+// Runs on every map move, so it must never block the main process: one async readdir of the tile
+// folder, then the tiles already here that fall inside the box are counted from that.
+async function estimate([s, w, n, e]) {
+  const total = tileCount(s, w, n, e);
+  let names = [];
+  try { names = (await fs.promises.readdir(dirs.tiles)).filter((f) => f.endsWith('.ndjson')); } catch { /* none */ }
+  const [y0, x0] = tileOf(s, w), [y1, x1] = tileOf(n, e);
+  let have = 0;
+  for (const f of names) {
+    const [y, x] = f.slice(0, -7).split('_').map(Number);
+    if (y >= y0 && y <= y1 && x >= x0 && x <= x1) have++;
+  }
+  const missing = Math.max(0, total - have);
   // Bytes per tile from the tiles already here, else a city-ish guess.
   let sum = 0, cnt = 0;
-  try { for (const f of fs.readdirSync(dirs.tiles).slice(0, 200)) { if (f.endsWith('.ndjson')) { sum += fs.statSync(path.join(dirs.tiles, f)).size; cnt++; } } } catch { /* none */ }
+  for (const f of names.slice(0, 200)) { try { sum += (await fs.promises.stat(path.join(dirs.tiles, f))).size; cnt++; } catch { /* gone */ } }
   const per = cnt ? sum / cnt : 1.5e6;
-  return { tiles: keys.length, missing: missing.length, bytes: Math.round(per * missing.length), tooBig: keys.length > MAX_FETCH_TILES, max: MAX_FETCH_TILES };
+  return { tiles: total, missing, bytes: Math.round(per * missing), tooBig: total > MAX_FETCH_TILES, max: MAX_FETCH_TILES };
 }
 
 async function fetchArea(bbox, refresh) {
   if (fetching) throw new Error('Already fetching streets.');
+  const total = tileCount(...bbox);
+  if (total > MAX_FETCH_TILES) throw new Error(`That is ${total} tiles; at most ${MAX_FETCH_TILES} at a time. Zoom in, or download a region instead.`);
   const keys = tilesIn(...bbox).filter((k) => refresh || !haveTile(k));
-  if (keys.length > MAX_FETCH_TILES) throw new Error(`That is ${keys.length} tiles; at most ${MAX_FETCH_TILES} at a time. Zoom in, or download a region instead.`);
   return fetchKeys(keys);
 }
 // majorKeys: tiles wanted for their through roads only (smaller downloads), fetched after `keys`.
