@@ -5,8 +5,8 @@
 import React from 'react';
 import { Image, Platform, Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { MONO, MONO_MED, PIXEL, SANS_BOLD, useTheme } from './ui';
-import { ART_GRADED, ART_RAW, BackgroundFill } from './theme/backdrop';
-import { bootArt } from './theme/palette';
+import { ART_GRADED, ART_RAW, BackCircle, BackgroundFill } from './theme/backdrop';
+import { bootArt, ritesOf } from './theme/palette';
 import { getTheme } from './theme/store';
 
 const WEB = Platform.OS === 'web' && typeof window !== 'undefined';
@@ -77,6 +77,8 @@ export function Boot({ boards, version, preview, onContinue }: { boards: number;
         {art(anim('rune-b-beam 1000ms steps(30,end) 600ms both'))}
         {still ? null : art({ filter: 'hue-rotate(110deg)', transform: 'translateX(9px)', mixBlendMode: 'screen', ...anim('rune-b-beam 1000ms steps(30,end) 600ms both, rune-b-chroma 1000ms linear 600ms both') })}
         {still ? null : art({ filter: 'hue-rotate(-110deg)', transform: 'translateX(-9px)', mixBlendMode: 'screen', ...anim('rune-b-beam 1000ms steps(30,end) 600ms both, rune-b-chroma 1000ms linear 600ms both') })}
+        {/* Same as background: the seal too, when the theme draws it behind the pages (drawn once, not split) */}
+        {theme.boot?.kind === 'background' && ritesOf(theme).circle ? <BackCircle /> : null}
         {pick.own ? null : <Text style={[s.credit, { color: t.sub }]}>CVLT OF BAPH0MAU5</Text>}
       </View>
     </Pressable>

@@ -54,7 +54,7 @@ export function Backdrop({ veiled }: { veiled: boolean }) {
 }
 
 /** The circle rite: UMBRAVOX's figure, large and faint, behind every page (above the background, under the panels). */
-function BackCircle() {
+export function BackCircle() {
   const { width, height } = useWindowDimensions();
   // Rune's devices as sigils around the seal, like the T-Display's nodes: read once a second (not on every link
   // event: a board's data lines change the link state many times a second).
