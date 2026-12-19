@@ -10,7 +10,7 @@ import { Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-na
 import { Body, Check, Col, Heading, HudButton, Panel, Rule, Screen, Tag } from '../hudkit';
 import { MONO, MONO_MED, PIXEL, SANS_BOLD, useTheme } from '../ui';
 import { copyText } from '../setupcmd';
-import { Background, BgKind, checkTheme, derive, fixTheme, hex, inkOn, nudge, parseTheme, PRESETS, ritesOf, Seeds, serializeTheme, STOCK, Theme } from '../theme/palette';
+import { Background, BgKind, BootPick, checkTheme, derive, fixTheme, hex, inkOn, nudge, parseTheme, PRESETS, ritesOf, Seeds, serializeTheme, STOCK, Theme } from '../theme/palette';
 import { getTheme, removeFromLibrary, resetTheme, saveToLibrary, setTheme, themeSaveFailed, useLibrary, useThemeSpec } from '../theme/store';
 import { BackgroundFill } from '../theme/backdrop';
 import { CAN_FILES, chooseFontFile, choosePicture, chooseThemeFile, saveThemeFile } from '../theme/files';
@@ -37,6 +37,9 @@ const withSeed = (t: Theme, k: keyof Seeds, v: string): Theme => {
   return { ...rest, colors: { ...t.colors, [k]: v } };
 };
 const withBg = (t: Theme, b: Partial<Background>): Theme => ({ ...t, background: { ...t.background, ...b } });
+const withBoot = (t: Theme, b: Partial<BootPick>): Theme => ({ ...t, boot: { kind: 'background', x: 0.5, ...t.boot, ...b } });
+/** Ask the HUD to show the boot screen again (hud.tsx listens). */
+const showBoot = () => { if (typeof window !== 'undefined') window.dispatchEvent(new Event('rune:boot')); };
 const pct = (v: number) => `${Math.round(v * 100)}%`;
 
 export function ThemeView() {
@@ -96,7 +99,9 @@ export function ThemeView() {
               const pic = spec.background.kind === 'image', ownFont = spec.font?.kind === 'file';
               let share: Theme = pic ? { ...spec, name, author, background: { ...bgNoPic, kind: 'stock' as const } } : { ...spec, name, author };
               if (ownFont) { const { font: _f, ...noFont } = share; share = noFont; }
-              const left = [pic ? 'your picture' : '', ownFont ? 'your font' : ''].filter(Boolean).join(' and ');
+              const bootPic = spec.boot?.kind === 'image';
+              if (bootPic) share = without(share, 'boot');
+              const left = [pic || bootPic ? 'your picture' + (pic && bootPic ? 's' : '') : '', ownFont ? 'your font' : ''].filter(Boolean).join(' and ');
               copyText(serializeTheme(share)).then(() => tell(left ? `Copied (without ${left}: too big for text; save a file to share it).` : 'Copied. Paste it anywhere.'))
                 .catch(() => tell('Could not copy.', true));
             }} />
@@ -152,6 +157,22 @@ export function ThemeView() {
           <Check label="Scanlines" checked={spec.effects.scanlines} onChange={(v) => apply({ ...spec, effects: { ...spec.effects, scanlines: v } })} />
           <Check label="Vignette" checked={spec.effects.vignette} onChange={(v) => apply({ ...spec, effects: { ...spec.effects, vignette: v } })} />
           <Check label="Film grain" checked={spec.effects.grain} onChange={(v) => apply({ ...spec, effects: { ...spec.effects, grain: v } })} />
+        </Panel>
+        <Panel style={{ gap: 8 }}>
+          <Heading>BOOT SCREEN</Heading>
+          <View style={st.wrap}>
+            <HudButton label="Rune art" primary={!spec.boot} onPress={() => apply(without(spec, 'boot'))} />
+            <HudButton label="Same as background" primary={spec.boot?.kind === 'background'} onPress={() => apply(withBoot(spec, { kind: 'background' }))} />
+            <HudButton label="My picture" primary={spec.boot?.kind === 'image'} onPress={() => {
+              if (spec.boot?.image) { apply(withBoot(spec, { kind: 'image' })); return; }
+              pickBootPicture();
+            }} />
+          </View>
+          {spec.boot?.kind === 'image' && CAN_FILES ? <HudButton label="Choose another picture…" onPress={() => pickBootPicture()} /> : null}
+          {spec.boot ? <Stepper label="Framing" value={framing(spec.boot.x)} onLess={() => apply(withBoot(spec, { x: step(spec.boot!.x, -0.05, 0, 1) }))}
+            onMore={() => apply(withBoot(spec, { x: step(spec.boot!.x, 0.05, 0, 1) }))} /> : null}
+          <Body mute small>The picture beside the lime panel when Rune starts. Framing slides a picture left or right in that space.</Body>
+          <HudButton label="Show the boot screen" onPress={showBoot} />
         </Panel>
       </Col>
 
@@ -223,6 +244,12 @@ export function ThemeView() {
       .catch((e) => tell(String(e?.message ?? e), true));
   }
 
+  function pickBootPicture() {
+    if (!CAN_FILES) { tell('Pictures can be chosen in the desktop app.', true); return; }
+    choosePicture().then((img) => { if (img) apply(withBoot(spec, { kind: 'image', image: img })); })
+      .catch((e) => tell(String(e?.message ?? e), true));
+  }
+
   function pickPicture() {
     if (!CAN_FILES) { tell('Pictures can be chosen in the desktop app.', true); return; }
     choosePicture().then((img) => { if (img) apply(withBg(spec, { kind: 'image', image: img, dim: Math.max(spec.background.dim, 0.6) })); })
@@ -233,11 +260,13 @@ export function ThemeView() {
 const short = (s: string, n: number) => (s.length > n ? s.slice(0, n - 1) + '…' : s);
 
 /** The theme without one of its optional parts (so stock stays exactly stock). */
-function without<K extends 'font' | 'frame' | 'motion' | 'rites'>(t: Theme, k: K): Theme { const { [k]: _x, ...rest } = t; return rest as Theme; }
+function without<K extends 'font' | 'frame' | 'motion' | 'rites' | 'boot'>(t: Theme, k: K): Theme { const { [k]: _x, ...rest } = t; return rest as Theme; }
 
+/** Where a boot picture sits: LEFT / CENTRE / RIGHT, with a percentage in between. */
+const framing = (x: number) => (x <= 0 ? 'LEFT' : x >= 1 ? 'RIGHT' : Math.abs(x - 0.5) < 0.001 ? 'CENTRE' : `${Math.round(x * 100)}%`);
 const step = (v: number, d: number, lo: number, hi: number) => Math.round(Math.max(lo, Math.min(hi, v + d)) * 100) / 100;
 // Same colours and background: the preset is what is showing (names may differ).
-const sameLook = (a: Theme, b: Theme) => JSON.stringify([a.colors, a.background, a.glass, a.effects, ritesOf(a), a.frame ?? 'rune', a.font?.kind ?? 'stock']) === JSON.stringify([b.colors, b.background, b.glass, b.effects, ritesOf(b), b.frame ?? 'rune', b.font?.kind ?? 'stock']);
+const sameLook = (a: Theme, b: Theme) => JSON.stringify([a.colors, a.background, a.glass, a.effects, ritesOf(a), a.frame ?? 'rune', a.font?.kind ?? 'stock', a.boot ?? null]) === JSON.stringify([b.colors, b.background, b.glass, b.effects, ritesOf(b), b.frame ?? 'rune', b.font?.kind ?? 'stock', b.boot ?? null]);
 
 // ---------- pieces ----------
 

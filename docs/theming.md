@@ -10,6 +10,7 @@ Every change shows across the whole app at once (Rune is its own preview) and is
 | **Colours** | Six of them: **Accent** (buttons, the active tab, the logo block), **Identity** (level, profile, node manager), **Alert**, **Error**, **Text** and **Ink** (the page). Each opens into quick picks, the system colour picker, a hex box, Darker / Lighter and a hue turn. |
 | **Background** | Rune's art, the art as drawn, a solid colour, a gradient (two colours and a direction) or **your own picture**, with a tint washed over it and a veil that steps it back behind a section's pages. |
 | **Flare** | How solid the panels are (glass), scanlines, a vignette and film grain. |
+| **Boot screen** | The picture beside the lime panel when Rune starts: **Rune art**, **Same as background** (follows whatever the background is, tint included), or **My picture**. **Framing** slides a picture left or right in that space. **Show the boot screen** shows it now. |
 | **Font** | Rune's own, **UMBRAVOX pixel** (titles, labels, numbers and the menu in UMBRAVOX's lettering; body text stays IBM Plex Mono so it reads), or **your own font file** (TTF, OTF, WOFF or WOFF2, up to 1 MB) for everything. Desktop app only. |
 | **Rites** | UMBRAVOX's rites, anywhere in Rune (below). |
 | **Frame** | **Rune**, or **Grimoire**: UMBRAVOX-style windows (below). |
@@ -100,7 +101,9 @@ picture (a `data:` image) is kept, never a web address.
 Optional, all absent on stock: `"rites": { "circle": true, "runeText": true, "wards": true }`,
 `"frame": "grimoire"`, `"motion": "calm"` (or `"full"`, `"off"`), `"font": { "kind": "pixel" }` or
 `{ "kind": "file", "name": "…", "data": "data:font/woff2;base64,…" }` (a font file travels in a saved file;
-**Copy as text** leaves it out, as it does a picture).
+**Copy as text** leaves it out, as it does a picture), `"boot": { "kind": "background", "x": 0.5 }` or
+`{ "kind": "image", "image": "data:image/jpeg;base64,…", "x": 0.3 }` (`x` is where the picture sits left to right,
+0..1; absent = Rune's art).
 `angle` is in degrees as in CSS (180 = top to bottom). `dim`, `tintAmt` and `glass` are 0..1.
 
 ## For developers

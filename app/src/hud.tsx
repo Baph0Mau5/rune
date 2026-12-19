@@ -405,6 +405,13 @@ export function Hud() {
   const [home, setHome] = useState(kept.home);
   // The boot screen first, every launch; any press continues to home.
   const [booting, setBooting] = useState(!kept.booted);
+  // Settings > Theme > Boot screen asks to see the boot screen again.
+  useEffect(() => {
+    if (typeof window === 'undefined' || !window.addEventListener) return;
+    const show = () => setBooting(true);
+    window.addEventListener('rune:boot', show);
+    return () => window.removeEventListener('rune:boot', show);
+  }, []);
   useEffect(() => { Object.assign(kept, { sec, page, home, booted: kept.booted || !booting }); }, [sec, page, home, booting]);
   const [homeSel, setHomeSel] = useState(0);
   const runs = useRuns();

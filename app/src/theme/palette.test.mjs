@@ -2,7 +2,7 @@
 // (Node 22.18+ strips the TypeScript types itself; palette.ts imports nothing.)
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { contrast, derive, parseTheme, PRESETS, STOCK, hex, mix, lum, checkTheme, serializeTheme, fixTheme, ritesOf, motionOf, NO_RITES } from './palette.ts';
+import { contrast, derive, parseTheme, PRESETS, STOCK, hex, mix, lum, checkTheme, serializeTheme, fixTheme, ritesOf, motionOf, NO_RITES, bootArt, STOCK_BOOT_X } from './palette.ts';
 
 test('hex parses short and long forms and rejects junk', () => {
   assert.deepEqual(hex('#fff'), [255, 255, 255]);
@@ -187,4 +187,43 @@ test('the GRIMOIRE preset is the T-Display palette, wearing every rite', () => {
   assert.equal(g.frame, 'grimoire');
   assert.deepEqual(g.font, { kind: 'pixel' });
   assert.equal(checkTheme(g).filter((c) => c.level === 'bad').length, 0);
+});
+
+// The boot screen's art: Rune's own unless the theme picks the background or a picture.
+const PIC = 'data:image/jpeg;base64,AAAA';
+const PIC2 = 'data:image/png;base64,BBBB';
+
+test('bootArt: stock art when the theme says nothing', () => {
+  assert.deepEqual(bootArt(STOCK), { art: 'graded', x: STOCK_BOOT_X, own: false });
+});
+
+test('bootArt: my picture, framed where the theme says', () => {
+  assert.deepEqual(bootArt({ ...STOCK, boot: { kind: 'image', image: PIC, x: 0.3 } }), { art: 'image', uri: PIC, x: 0.3, own: true });
+  // no picture kept: back to Rune's art
+  assert.deepEqual(bootArt({ ...STOCK, boot: { kind: 'image', x: 0.3 } }), { art: 'graded', x: STOCK_BOOT_X, own: false });
+});
+
+test('bootArt: same as the background follows every background kind', () => {
+  const b = (bg) => bootArt({ ...STOCK, background: { ...STOCK.background, ...bg }, boot: { kind: 'background', x: 0.2 } });
+  assert.deepEqual(b({ kind: 'stock' }), { art: 'graded', x: STOCK_BOOT_X, own: false });
+  assert.deepEqual(b({ kind: 'art' }), { art: 'raw', x: STOCK_BOOT_X, own: false });
+  assert.deepEqual(b({ kind: 'image', image: PIC2 }), { art: 'image', uri: PIC2, x: 0.2, own: true });
+  assert.deepEqual(b({ kind: 'solid' }), { art: 'fill', x: 0.2, own: true });
+  assert.deepEqual(b({ kind: 'gradient' }), { art: 'fill', x: 0.2, own: true });
+});
+
+test('parseTheme keeps a boot picture and its framing, drops junk', () => {
+  const j = (boot) => parseTheme(JSON.stringify({ 'rune-theme': 1, boot })).theme.boot;
+  assert.deepEqual(j({ kind: 'image', image: PIC, x: 0.25 }), { kind: 'image', image: PIC, x: 0.25 });
+  assert.deepEqual(j({ kind: 'background', x: 7 }), { kind: 'background', x: 1 });
+  assert.deepEqual(j({ kind: 'background' }), { kind: 'background', x: 0.5 });
+  assert.equal(j({ kind: 'image', image: 'http://evil/x.png' }), undefined);
+  assert.equal(j({ kind: 'stock' }), undefined);
+  assert.equal(j({ kind: 'nonsense' }), undefined);
+  assert.equal(j(undefined), undefined);
+});
+
+test('a boot picture survives a save and reopen', () => {
+  const t = { ...STOCK, name: 'Mine', boot: { kind: 'image', image: PIC, x: 0.4 } };
+  assert.deepEqual(parseTheme(serializeTheme(t)).theme.boot, t.boot);
 });

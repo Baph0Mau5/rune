@@ -5,9 +5,11 @@
 import React from 'react';
 import { Image, Platform, Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { MONO, MONO_MED, PIXEL, SANS_BOLD, useTheme } from './ui';
+import { ART_GRADED, ART_RAW, BackgroundFill } from './theme/backdrop';
+import { bootArt } from './theme/palette';
+import { getTheme } from './theme/store';
 
 const WEB = Platform.OS === 'web' && typeof window !== 'undefined';
-const BG = require('../assets/rune-menu-background-graded.jpg');
 const div = (style: React.CSSProperties, children?: React.ReactNode) => React.createElement('div', { style }, children);
 
 let styled = false;
@@ -29,16 +31,23 @@ export const quitRune = () => { (window as any).runeDesktop?.quit?.().catch(() =
 export function Boot({ boards, version, onContinue }: { boards: number; version: string; onContinue: () => void }) {
   const t = useTheme();
   addStyle();
-  // The art at the home screen's scale (it covers the window), slid so the face, about 62 % across
-  // the picture, sits in the middle of the pane beside the lime panel.
+  // The theme picks the art (Settings > Theme > Boot screen). Rune's own is drawn at the home screen's
+  // scale (it covers the window), slid so the face, about 62 % across the picture, sits in the middle of
+  // the pane beside the lime panel. Someone's own picture covers the pane, slid left or right by its x.
+  const theme = getTheme(), pick = bootArt(theme);
   const { width: W, height: H } = useWindowDimensions();
   const panelW = Math.max(300, W * 0.4), paneW = W - panelW;
   const artW = Math.max(W, H * 16 / 9), artH = artW * 9 / 16;
-  const artLeft = paneW / 2 - artW * 0.625, artTop = (H - artH) / 2;
+  const artLeft = paneW / 2 - artW * pick.x, artTop = (H - artH) / 2;
   const still = !WEB || !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
   const anim = (a: string): React.CSSProperties => (still ? {} : { animation: a });
-  const art = (extra: React.CSSProperties) => div({ position: 'absolute', inset: 0, ...extra },
-    <Image source={BG} resizeMode="cover" style={{ position: 'absolute', left: artLeft, top: artTop, width: artW, height: artH }} accessibilityIgnoresInvertColors />);
+  const tint = theme.boot?.kind === 'background' && pick.art !== 'fill' && theme.background.tintAmt > 0
+    ? <View style={[StyleSheet.absoluteFill, { backgroundColor: theme.background.tint, opacity: theme.background.tintAmt }]} /> : null;
+  const picture = pick.art === 'image'
+    ? div({ position: 'absolute', inset: 0, backgroundImage: `url("${pick.uri}")`, backgroundSize: 'cover', backgroundPosition: `${Math.round(pick.x * 100)}% 50%` })
+    : pick.art === 'fill' ? <BackgroundFill bg={theme.background} />
+    : <Image source={pick.art === 'raw' ? ART_RAW : ART_GRADED} resizeMode="cover" style={{ position: 'absolute', left: artLeft, top: artTop, width: artW, height: artH }} accessibilityIgnoresInvertColors />;
+  const art = (extra: React.CSSProperties) => div({ position: 'absolute', inset: 0, ...extra }, <>{picture}{tint}</>);
   return (
     <Pressable onPress={onContinue} accessibilityRole="button" accessibilityLabel="Rune. Press Enter to continue"
       style={[StyleSheet.absoluteFill, { backgroundColor: '#000', flexDirection: 'row', zIndex: 200 }]}>
@@ -68,7 +77,7 @@ export function Boot({ boards, version, onContinue }: { boards: number; version:
         {art(anim('rune-b-beam 1000ms steps(30,end) 600ms both'))}
         {still ? null : art({ filter: 'hue-rotate(110deg)', transform: 'translateX(9px)', mixBlendMode: 'screen', ...anim('rune-b-beam 1000ms steps(30,end) 600ms both, rune-b-chroma 1000ms linear 600ms both') })}
         {still ? null : art({ filter: 'hue-rotate(-110deg)', transform: 'translateX(-9px)', mixBlendMode: 'screen', ...anim('rune-b-beam 1000ms steps(30,end) 600ms both, rune-b-chroma 1000ms linear 600ms both') })}
-        <Text style={[s.credit, { color: t.sub }]}>CVLT OF BAPH0MAU5</Text>
+        {pick.own ? null : <Text style={[s.credit, { color: t.sub }]}>CVLT OF BAPH0MAU5</Text>}
       </View>
     </Pressable>
   );
