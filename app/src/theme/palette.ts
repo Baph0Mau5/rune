@@ -261,11 +261,11 @@ export const PRESETS: Theme[] = [
   // UMBRAVOX's own palette (its ui/palette.cpp), its rites, the Grimoire frame and its pixel font.
   preset('UMBRAVOX', { bg: '#07040E', text: '#F2E8FF', accent: '#D6C2FF', identity: '#9D7BFF', alert: '#F59E0B', error: '#EF4444' },
     { kind: 'gradient', from: '#07040E', to: '#180F2C', angle: 180, dim: 0.7 },
-    { author: 'UMBRAVOX', effects: { ...FX0, scanlines: true }, rites: { circle: true, runeText: true, wards: true }, motion: 'full', frame: 'grimoire', font: { kind: 'pixel' } }),
+    { author: 'UMBRAVOX', effects: { ...FX0, scanlines: true }, rites: { circle: true, runeText: true, wards: true }, motion: 'full', frame: 'grimoire', font: { kind: 'pixel' }, boot: { kind: 'background', x: 0.5 } }),
   // The T-Display coordinator's GRIMOIRE palette: ground, bone, ember, blood (as dark as still reads), amber.
   preset('GRIMOIRE', { bg: '#030203', text: '#C9B897', accent: '#E0412A', identity: '#B8182A', alert: '#B5720B', error: '#FF3B3B' },
     { kind: 'gradient', from: '#0E0716', to: '#030203', angle: 180, dim: 0.75 },
-    { author: 'UMBRAVOX', effects: { ...FX0, vignette: true, grain: true }, rites: { circle: true, runeText: true, wards: true }, motion: 'full', frame: 'grimoire', font: { kind: 'pixel' } }),
+    { author: 'UMBRAVOX', effects: { ...FX0, vignette: true, grain: true }, rites: { circle: true, runeText: true, wards: true }, motion: 'full', frame: 'grimoire', font: { kind: 'pixel' }, boot: { kind: 'background', x: 0.5 } }),
 ];
 
 // ---------- checks ----------

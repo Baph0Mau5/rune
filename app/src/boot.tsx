@@ -5,7 +5,8 @@
 import React from 'react';
 import { Image, Platform, Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { MONO, MONO_MED, PIXEL, SANS_BOLD, useTheme } from './ui';
-import { ART_GRADED, ART_RAW, BackCircle, BackgroundFill } from './theme/backdrop';
+import { ART_GRADED, ART_RAW, BackgroundFill } from './theme/backdrop';
+import { Seal } from './rites/seal';
 import { bootArt, ritesOf } from './theme/palette';
 import { getTheme } from './theme/store';
 
@@ -21,7 +22,8 @@ function addStyle() {
 @keyframes rune-b-beam{from{clip-path:inset(0 50% 0 50%)}to{clip-path:inset(0 0 0 0)}}
 @keyframes rune-b-chroma{from{opacity:.85}to{opacity:0}}
 @keyframes rune-b-show{from{opacity:1}to{opacity:1}}
-@keyframes rune-b-pulse{0%,100%{opacity:1}50%{opacity:.25}}`;
+@keyframes rune-b-pulse{0%,100%{opacity:1}50%{opacity:.25}}
+@keyframes rune-b-flare{0%{opacity:.16;filter:none}70%{opacity:1;filter:drop-shadow(0 0 22px var(--rune-acc)) brightness(1.5)}100%{opacity:.95;filter:drop-shadow(0 0 10px var(--rune-acc)) brightness(1.15)}}`;
   document.head.appendChild(s);
 }
 
@@ -77,8 +79,13 @@ export function Boot({ boards, version, preview, onContinue }: { boards: number;
         {art(anim('rune-b-beam 1000ms steps(30,end) 600ms both'))}
         {still ? null : art({ filter: 'hue-rotate(110deg)', transform: 'translateX(9px)', mixBlendMode: 'screen', ...anim('rune-b-beam 1000ms steps(30,end) 600ms both, rune-b-chroma 1000ms linear 600ms both') })}
         {still ? null : art({ filter: 'hue-rotate(-110deg)', transform: 'translateX(-9px)', mixBlendMode: 'screen', ...anim('rune-b-beam 1000ms steps(30,end) 600ms both, rune-b-chroma 1000ms linear 600ms both') })}
-        {/* Same as background: the seal too, when the theme draws it behind the pages (drawn once, not split) */}
-        {theme.boot?.kind === 'background' && ritesOf(theme).circle ? <BackCircle /> : null}
+        {/* Same as background: the seal too, when the theme draws it behind the pages (drawn once, not split). It
+            starts as faint as it sits behind the pages, then flares up to full once the art is in. */}
+        {theme.boot?.kind === 'background' && ritesOf(theme).circle ? div({
+          position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', pointerEvents: 'none',
+          ['--rune-acc' as any]: t.acc,
+          ...(still ? { opacity: 0.95, filter: `drop-shadow(0 0 10px ${t.acc}) brightness(1.15)` } : anim('rune-b-flare 1400ms cubic-bezier(.2,.7,.2,1) 1600ms both')),
+        }, <Seal size={Math.round(Math.min(W, H) * 1.5)} activity={1} />) : null}
         {pick.own ? null : <Text style={[s.credit, { color: t.sub }]}>CVLT OF BAPH0MAU5</Text>}
       </View>
     </Pressable>

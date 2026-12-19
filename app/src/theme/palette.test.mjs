@@ -227,3 +227,12 @@ test('a boot picture survives a save and reopen', () => {
   const t = { ...STOCK, name: 'Mine', boot: { kind: 'image', image: PIC, x: 0.4 } };
   assert.deepEqual(parseTheme(serializeTheme(t)).theme.boot, t.boot);
 });
+
+test('both UMBRAVOX presets boot on their own seal (same as background)', () => {
+  for (const name of ['UMBRAVOX', 'GRIMOIRE']) {
+    const p = PRESETS.find((x) => x.name === name);
+    assert.deepEqual(p.boot, { kind: 'background', x: 0.5 }, name);
+    assert.equal(bootArt(p).art, 'fill', name);
+  }
+  assert.equal(STOCK.boot, undefined);
+});
