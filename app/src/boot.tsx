@@ -28,7 +28,7 @@ function addStyle() {
 export const canQuit = () => WEB && !!(window as any).runeDesktop?.quit;
 export const quitRune = () => { (window as any).runeDesktop?.quit?.().catch(() => {}); };
 
-export function Boot({ boards, version, onContinue }: { boards: number; version: string; onContinue: () => void }) {
+export function Boot({ boards, version, preview, onContinue }: { boards: number; version: string; preview?: boolean; onContinue: () => void }) {
   const t = useTheme();
   addStyle();
   // The theme picks the art (Settings > Theme > Boot screen). Rune's own is drawn at the home screen's
@@ -68,7 +68,7 @@ export function Boot({ boards, version, onContinue }: { boards: number; version:
             <View style={{ flexDirection: 'row', gap: 1 }}>{[2, 1, 3, 1, 2, 1, 3].map((w, i) => <View key={i} style={{ width: w, height: 10, backgroundColor: t.ink }} />)}</View>
             <Text style={[s.small, { color: t.ink }]}>{`v${version} · ${boards} BOARD${boards === 1 ? '' : 'S'} CONNECTED`}</Text>
           </View>
-          {canQuit() ? <Text style={[s.small, { marginTop: 10, color: t.ink }]}>■  ESC  QUIT TO DESKTOP</Text> : null}
+          {canQuit() && !preview ? <Text style={[s.small, { marginTop: 10, color: t.ink }]}>■  ESC  QUIT TO DESKTOP</Text> : null}
         </View>
         <View style={[s.notch, { borderColor: t.acc }]}><View style={{ width: 8, height: 8, backgroundColor: t.acc }} /></View>
       </View>

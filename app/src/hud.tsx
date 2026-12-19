@@ -405,10 +405,13 @@ export function Hud() {
   const [home, setHome] = useState(kept.home);
   // The boot screen first, every launch; any press continues to home.
   const [booting, setBooting] = useState(!kept.booted);
-  // Settings > Theme > Boot screen asks to see the boot screen again.
+  // Settings > Theme > Boot screen asks to see the boot screen again: a preview, where Esc goes back
+  // instead of quitting Rune.
+  const [bootPreview, setBootPreview] = useState(false);
+  useEffect(() => { if (!booting) setBootPreview(false); }, [booting]);
   useEffect(() => {
     if (typeof window === 'undefined' || !window.addEventListener) return;
-    const show = () => setBooting(true);
+    const show = () => { setBootPreview(true); setBooting(true); };
     window.addEventListener('rune:boot', show);
     return () => window.removeEventListener('rune:boot', show);
   }, []);
@@ -437,7 +440,7 @@ export function Hud() {
   const inPage = useRef(false);
   const leavePage = () => { inPage.current = false; blurFocused(); };
   const act = (a: PadAction) => {
-    if (booting) { if (a !== 'back' && a !== 'privacy') setBooting(false); return; }
+    if (booting) { if ((a !== 'back' || bootPreview) && a !== 'privacy') setBooting(false); return; }
     if (a === 'privacy') { togglePrivacy(); return; } // works with the menu hidden too
     if (hidden && a !== 'menu') { setHidden(false); return; }
     if (a === 'menu') { setHidden((x) => !x); return; }
@@ -475,7 +478,7 @@ export function Hud() {
   useWeb((e) => {
     if (booting) {
       if (['Shift', 'Control', 'Alt', 'Meta', 'Tab'].includes(e.key)) return;
-      if (e.key === 'Escape') { if (canQuit()) quitRune(); } else setBooting(false);
+      if (e.key === 'Escape' && !bootPreview) { if (canQuit()) quitRune(); } else setBooting(false);
       e.preventDefault();
       return;
     }
@@ -492,7 +495,7 @@ export function Hud() {
       const a = keyAction(e);
       if (a) { act(a); e.preventDefault(); }
     }
-  }, [sec, page, hidden, home, homeSel, booting]);
+  }, [sec, page, hidden, home, homeSel, booting, bootPreview]);
 
   const left = (
     <View style={[h.left, wide && { width: 210 }, compact && { gap: 10 }, dense && { width: 180, gap: 6 }]}>
@@ -781,7 +784,7 @@ export function Hud() {
       {booting ? null : <PageGuard quiet><DebriefHost /></PageGuard>}
       {booting ? null : <PageGuard quiet><ThreatHost /></PageGuard>}
       {booting ? null : <PageGuard quiet><RiteToastHost show={ritesOf(getTheme()).wards || (sec === 'rig' && current.id === 'umbravox')} /></PageGuard>}
-      {booting ? <Boot boards={live.length} version={VERSION} onContinue={() => setBooting(false)} /> : null}
+      {booting ? <Boot boards={live.length} version={VERSION} preview={bootPreview} onContinue={() => setBooting(false)} /> : null}
     </View>
   );
 }
