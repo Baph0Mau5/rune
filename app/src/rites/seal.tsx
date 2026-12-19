@@ -40,10 +40,30 @@ function rune(i: number, x: number, y: number, s: number, fill: string, key?: Re
 const svgBox = { position: 'absolute' as const, left: 0, top: 0, width: '100%', height: '100%', overflow: 'visible' as const };
 const VB = `${-EXTENT} ${-EXTENT} ${EXTENT * 2} ${EXTENT * 2}`;
 
-export function Seal({ size, activity = 0, seeking, nodes = [], contacts = [], columns }: {
+// Ignition (the UMBRAVOX boot screen): an ember glow lights the seal from the outside in. The outer ring, its runes,
+// the tick ring, then the star traces itself, then the inner ring and runes, then the core. Times from `ignite.delay`.
+const IGN = { outer: 0, runes: 250, ticks: 500, star: 750, starDraw: 700, inner: 1450, core: 1700 };
+export const IGNITE_MS = IGN.core + 700;
+let ignStyled = false;
+function addIgniteStyle() {
+  if (ignStyled || typeof document === 'undefined') return;
+  ignStyled = true;
+  const st = document.createElement('style');
+  st.textContent = `@keyframes rune-ign{0%{opacity:0}35%{opacity:1}100%{opacity:.8}}
+@keyframes rune-ign-draw{0%{stroke-dashoffset:1;opacity:1}100%{stroke-dashoffset:0;opacity:1}}
+@keyframes rune-ign-core{0%{opacity:0;transform:scale(.3)}45%{opacity:1;transform:scale(1.35)}100%{opacity:.9;transform:scale(1)}}`;
+  document.head.appendChild(st);
+}
+/** A layer of the ignition: invisible until its moment, then it flares and settles (still: shown settled). */
+const ign = (still: boolean, delay: number, name = 'rune-ign', ms = 600): React.CSSProperties =>
+  (still ? { opacity: 0.8 } : { opacity: 0, animation: `${name} ${ms}ms cubic-bezier(.2,.7,.2,1) ${delay}ms both` });
+
+export function Seal({ size, activity = 0, seeking, nodes = [], contacts = [], columns, ignite }: {
   size: number; activity?: number; seeking?: boolean; nodes?: SealNode[]; contacts?: Contact[];
   /** Sigils in two columns either side of the seal (the T-Display's arrangement, for wide spaces), not on the star. */
   columns?: boolean;
+  /** Light the seal up from the outer ring inwards, starting `delay` ms after it appears (still: shown lit). */
+  ignite?: { delay: number; still: boolean };
 }) {
   const t = useTheme();
   const motion = useMotion();
@@ -59,6 +79,9 @@ export function Seal({ size, activity = 0, seeking, nodes = [], contacts = [], c
   const cInRune = seeking ? dim : mix(blood, ember, act);
   const now = Date.now();
   const shown = nodes.slice(0, 7);
+  if (ignite) addIgniteStyle();
+  const ig = (at: number, name?: string, ms?: number) => (ignite ? ign(ignite.still, ignite.delay + at, name, ms) : undefined);
+  const glowF = ignite ? 'url(#rune-ign-glow)' : undefined;
   return (
     <View style={{ width: size, height: size }} pointerEvents="none">
       {/* violet haze, and the blood glow that grows with activity */}
@@ -85,11 +108,36 @@ export function Seal({ size, activity = 0, seeking, nodes = [], contacts = [], c
           <circle r={2 + act * 6.4} fill={mix(blood, ember, act)} />
         </g>}
         {live ? <Embers n={Math.round(act * 10)} color={ember} /> : null}
+        {ignite ? <>
+          <defs>
+            <filter id="rune-ign-glow" x="-50%" y="-50%" width="200%" height="200%">
+              <feGaussianBlur stdDeviation="1.6" result="b" />
+              <feMerge><feMergeNode in="b" /><feMergeNode in="b" /><feMergeNode in="SourceGraphic" /></feMerge>
+            </filter>
+          </defs>
+          <g filter={glowF} style={ig(IGN.outer)}>
+            <circle r={80} fill="none" stroke={ember} strokeWidth={1.4} />
+            <circle r={78} fill="none" stroke={ember} strokeWidth={0.9} />
+          </g>
+          <g filter={glowF} style={ig(IGN.ticks)}>
+            <circle r={64} fill="none" stroke={ember} strokeWidth={0.9} />
+            <circle r={56} fill="none" stroke={ember} strokeWidth={0.9} />
+          </g>
+          <g filter={glowF}>
+            <path d={starPath(54, 0, 0, 2)} pathLength={1} strokeDasharray="1 1" fill="none" stroke={ember} strokeWidth={0.9} style={ig(IGN.star, 'rune-ign-draw', IGN.starDraw)} />
+            <path d={starPath(54, 0, 0, 3)} pathLength={1} strokeDasharray="1 1" fill="none" stroke={ember} strokeWidth={1.3} style={ig(IGN.star + 150, 'rune-ign-draw', IGN.starDraw)} />
+          </g>
+          <g filter={glowF} style={ig(IGN.inner)}><circle r={26} fill="none" stroke={ember} strokeWidth={1.1} /></g>
+          <g filter={glowF} style={{ ...ig(IGN.core, 'rune-ign-core', 700), transformOrigin: '0px 0px', transformBox: 'view-box' as any }}>
+            <circle r={9} fill={ember} />
+          </g>
+        </> : null}
       </svg>
       {/* the outer inscription turns one way... */}
       <Turning on={live} base={180} rate={180 / (180 - act * 90)}>
         <svg viewBox={VB} style={svgBox}>
           {Array.from({ length: 24 }, (_, i) => { const [x, y] = pol(71, (i * 360) / 24); return rune(i, x, y, 1, seeking ? dim : cBone, i); })}
+          {ignite ? <g filter={glowF} style={ig(IGN.runes)}>{Array.from({ length: 24 }, (_, i) => { const [x, y] = pol(71, (i * 360) / 24); return rune(i, x, y, 1, ember, i); })}</g> : null}
         </svg>
       </Turning>
       {/* ...the ticks and the inner runes the other */}
@@ -101,6 +149,7 @@ export function Seal({ size, activity = 0, seeking, nodes = [], contacts = [], c
             return <line key={i} x1={x0} y1={y0} x2={x1} y2={y1} stroke={long ? cDimBone : ash} strokeWidth={0.7} />;
           })}
           {Array.from({ length: 12 }, (_, i) => { const [x, y] = pol(21, (i * 360) / 12); return rune(i + 4, x, y, 0.9, cInRune, i); })}
+          {ignite ? <g filter={glowF} style={ig(IGN.inner + 120)}>{Array.from({ length: 12 }, (_, i) => { const [x, y] = pol(21, (i * 360) / 12); return rune(i + 4, x, y, 0.9, ember, i); })}</g> : null}
         </svg>
       </Turning>
     </View>
