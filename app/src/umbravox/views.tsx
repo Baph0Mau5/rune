@@ -19,6 +19,7 @@ import { activityOf, bandOf, bssidAngle, rssiRadius, spectrum } from '../rites/g
 import { Candle, RuneText } from '../rites/kit';
 import { Seal } from '../rites/seal';
 import { heatTick } from '../rites/heat';
+import { coreNodes } from '../rites/power';
 import { DEV_TAB, devBoard, startDevFeed } from '../rites/devdata';
 
 function useLinkState(): LinkState {
@@ -224,16 +225,16 @@ function CoreRite({ b }: { b: BoardLive }) {
   const mine = aps.filter((a) => a.from === b.name && now - a.last < WINDOW_MS);
   const five = mine.filter((a) => bandOf(a.ch) === '5').length;
   const contacts = mine.map((a) => ({ key: a.bssid, a: bssidAngle(a.bssid, SEED), r: rssiRadius(a.rssi, 1), color: bandOf(a.ch) === '5' ? t.acc : t.violet2, age: (now - a.last) / 1000 }));
-  // Node sigils in a stable order (by id), so a node keeps its point of the star.
-  const cn = Object.values(b.cnodes ?? {}).sort((x, y) => x.id.localeCompare(y.id));
+  // Node sigils in a stable order (by id), so a node keeps its slot; live means heard within 75 s.
+  const cn = coreNodes(b.cnodes, now);
   // Heat from each node's report count: the more it reports, the hotter its sigil (full at 20 reports a minute).
   const heat = useRef({ heats: {} as Record<string, number>, marks: {} as Record<string, number>, at: Date.now() });
   const tNow = Date.now();
-  const h = heatTick(heat.current.heats, heat.current.marks, cn.map((n) => ({ key: n.id, count: n.rx })), tNow - heat.current.at, 20);
+  const h = heatTick(heat.current.heats, heat.current.marks, cn.map((n) => ({ key: n.key, count: n.rx })), tNow - heat.current.at, 20);
   if (h.advanced) heat.current = { heats: h.heats, marks: h.marks, at: tNow };
-  const nodes = cn.map((n) => ({ key: n.id, live: now - n.lastAt < WINDOW_MS, flareAt: n.lastAt, heat: h.heats[n.id] }));
+  const nodes = cn.map((n) => ({ key: n.key, live: n.live, flareAt: n.flareAt, heat: h.heats[n.key] }));
   const tileW = dense ? 116 : 148;
-  const size = Math.round(Math.max(160, Math.min(dense ? 260 : 380, w - tileW - 14)));
+  const size = Math.round(Math.max(160, Math.min(dense ? 260 : 380, w - tileW - 14)) * 0.92);
   return (
     <View style={{ gap: 8 }} onLayout={(e) => setW(e.nativeEvent.layout.width)}>
       <View style={{ flexDirection: 'row', gap: 14, alignItems: 'center' }}>
@@ -244,7 +245,7 @@ function CoreRite({ b }: { b: BoardLive }) {
           <Tile label="PER MIN" value={n0(b.rate?.wifi)} stripe={t.line2} />
         </View>
         {w ? <View style={{ flex: 1, alignItems: 'center', gap: 4 }}>
-          <Seal size={size} activity={activityOf(b.rate?.wifi ?? 0)} seeking={!b.run} contacts={contacts} nodes={nodes} />
+          <Seal core={b.cluster?.role === 'core'} size={size} activity={activityOf(b.rate?.wifi ?? 0)} seeking={!b.run} contacts={contacts} nodes={nodes} />
           <Text style={[st.label, { color: t.mute }]}>{`${mine.length} HEARD · LAST 60 S · ANGLE IS NOT A BEARING`}</Text>
         </View> : null}
       </View>
