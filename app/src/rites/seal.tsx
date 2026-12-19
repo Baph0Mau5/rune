@@ -129,9 +129,11 @@ export function Seal({ size, activity = 0, seeking, nodes = [], contacts = [], c
   const cStar2 = seeking ? ash : mix(t.bg, bone, 0.27);
   const cInner = seeking ? ash : finalOn ? mix(blood, ember, 0.86) : mix(ash, blood, 0.63);
   const cInRune = seeking ? dim : finalOn ? ember : mix(blood, ember, p);
-  const cRing = seeking ? dim : finalOn ? ember : bone;   // the outer ring and its runes; they fade back by transition
+  const cRing = seeking ? dim : finalOn ? ember : bone;
+  const cCircle = seeking ? ash : cRing;   // the r 80 circle was ash when seeking
+  const fade = isCore ? 'color 1.5s linear' : undefined;   // the outer ring and its runes; they fade back by transition
   const now = Date.now();
-  const works = dimmed ? DIM : isCore && motion !== 'full' && liveN < MAX_NODES ? calmLevel(liveN) : 1;
+  const works = dimmed ? DIM : isCore && !seeking && !finalOn && motion !== 'full' && liveN < MAX_NODES ? calmLevel(liveN) : 1;
   const inner = (c: React.ReactNode) => <g style={{ opacity: 'var(--seal-works, 1)' as any }}>{c}</g>;
   if (ignite) addIgniteStyle();
   const ig = (at: number, name?: string, ms?: number) => (ignite ? ign(ignite.still, ignite.delay + at, name, ms) : undefined);
@@ -142,7 +144,7 @@ export function Seal({ size, activity = 0, seeking, nodes = [], contacts = [], c
       {/* violet haze, and the blood glow that grows with activity */}
       {seeking ? null : <div style={{ ...svgBox, borderRadius: '50%', background: `radial-gradient(circle at 50% 50%, ${rgba(blood, 0.1 + p * 0.45)} 0%, ${rgba(blood, 0.05 + p * 0.15)} 40%, transparent 62%)` }} />}
       <svg viewBox={VB} style={svgBox}>
-        <g style={{ color: cRing, transition: 'color 1.5s linear' }}><circle r={80} fill="none" stroke="currentColor" strokeWidth={1} /></g>
+        <g style={{ color: cCircle, transition: fade }}><circle r={80} fill="none" stroke="currentColor" strokeWidth={1} /></g>
         <circle r={78} fill="none" stroke={ash} strokeWidth={0.8} />
         <circle r={64} fill="none" stroke={ash} strokeWidth={0.8} />
         <circle r={56} fill="none" stroke={ash} strokeWidth={0.8} />
@@ -214,7 +216,7 @@ export function Seal({ size, activity = 0, seeking, nodes = [], contacts = [], c
       {/* the outer inscription turns one way... */}
       <Turning on={spin} base={180} rate={rates.outer}>
         <svg viewBox={VB} style={svgBox}>
-          <g style={{ color: cRing, transition: 'color 1.5s linear' }}>
+          <g style={{ color: cRing, transition: fade }}>
             {Array.from({ length: 24 }, (_, i) => { const [x, y] = pol(71, (i * 360) / 24); return rune(i, x, y, 1, 'currentColor', i); })}
           </g>
           {ignite ? <g filter={glowF} style={ig(IGN.runes)}>{Array.from({ length: 24 }, (_, i) => { const [x, y] = pol(71, (i * 360) / 24); return rune(i, x, y, 1, ember, i); })}</g> : null}
