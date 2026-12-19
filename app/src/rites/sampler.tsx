@@ -30,7 +30,7 @@ export function RitesSampler() {
             </Pressable>
           ))}
         </View>
-        <Seal core size={460} activity={0.8} contacts={contacts} nodes={Array.from({ length: cnt }, (_, k) => ({ key: `n${k}`, live: true, flareAt: k === n % 7 ? Date.now() : undefined }))} />
+        <Seal core size={460} activity={0.8} contacts={contacts} nodes={Array.from({ length: cnt }, (_, k) => ({ key: `n${k}`, live: true, flareAt: k === n % MAX_NODES ? Date.now() : undefined }))} />
       </View>
       <View style={{ gap: 20 }}>
         <Seal size={200} activity={0.1} nodes={[{ key: 'a', live: true }, { key: 'b', live: true }]} />

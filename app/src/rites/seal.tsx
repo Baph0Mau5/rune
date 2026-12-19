@@ -3,7 +3,7 @@
 // turning one way; a tick ring and the inner ring turning the other; a faint bone {7/2} under a blood {7/3} that
 // brightens toward ember as the core gets busy; an inner ring of 12 runes; an ember core and embers rising from it;
 // a blood glow behind. Each node is a rune in a small ring at one of the coordinator's 12 slots (two columns either
-// side), joined to the seal by a line: a report burns it ember, fading to bone; a node quiet for a minute goes ash and
+// side), joined to the seal by a line: a report burns it ember, fading to bone; a node quiet for 75 seconds goes ash and
 // its line breaks. With `core` (a connected UMBRAVOX core) the seal wakes by power from the live nodes and activity,
 // flickers while nodes are missing, and at twelve live traces the star, burns the inner ring and takes its final form
 // (outer ring to ember, 3x faster), with sparks down the lines and embers from the core. Without it, as it always was.
@@ -127,7 +127,7 @@ export function Seal({ size, activity = 0, seeking, nodes = [], contacts = [], c
   const rates = ringRates(isCore, full ? p : 0, full && finalOn);
   const ember = t.acc, bone = t.fg, blood = mix(t.violet, t.bg, 0.3);
   const ash = mix(t.fg, t.bg, 0.72), dim = mix(t.fg, t.bg, 0.55), disc = mix(t.violet, t.bg, 0.82);
-  const cBone = seeking ? ash : bone, cDimBone = seeking ? ash : mix(ash, bone, 0.6);
+  const cDimBone = seeking ? ash : mix(ash, bone, 0.6);
   const cStar = seeking ? ash : mix(ash, blood, 0.43 + p * 0.57);
   const cStar2 = seeking ? ash : mix(t.bg, bone, 0.27);
   const cInner = seeking ? ash : finalOn ? mix(blood, ember, 0.86) : mix(ash, blood, 0.63);
@@ -158,7 +158,7 @@ export function Seal({ size, activity = 0, seeking, nodes = [], contacts = [], c
         </>)}
         {isCore && finalOn && motion === 'full' ? <>
           <path className="rite-trace7" d={heptagram(54, 0, 0)} pathLength={7} fill="none" stroke={mix(ember, bone, 0.67)} strokeWidth={1.3} strokeDasharray="0.12 6.88" />
-          <g className="rite-spin" style={{ ['--rite-d' as any]: '1.2s' }}><rect x={-1.5} y={-27.5} width={3} height={3} fill={mix(ember, bone, 0.67)} /></g>
+          <g className="rite-spin" style={{ ['--rite-d' as any]: '1.2s', transformOrigin: '0px 0px', transformBox: 'view-box' as any }}><rect x={-1.5} y={-27.5} width={3} height={3} fill={mix(ember, bone, 0.67)} /></g>
         </> : null}
         {/* access points: sparks inside the star, ember when just heard, cooling to faint bone */}
         {contacts.map((p) => {
@@ -175,7 +175,7 @@ export function Seal({ size, activity = 0, seeking, nodes = [], contacts = [], c
         </g>)}
         {isCore ? <>
           {embers.map((e, i) => (
-            <g key={i} className="rite-ember-c" style={{ ['--rise' as any]: `${e.rise}px`, animationDuration: `${e.lifeMs}ms`, animationDelay: `${e.delayMs}ms` }}>
+            <g key={`${p}:${i}`} className="rite-ember-c" style={{ ['--rise' as any]: `${e.rise}px`, animationDuration: `${e.lifeMs}ms`, animationDelay: `${e.delayMs}ms` }}>
               {e.size > 1 ? <rect x={e.x - 1} y={e.y - 1} width={e.size + 2} height={e.size + 2} fill={ember} opacity={0.4} /> : null}
               <rect x={e.x} y={e.y} width={e.size} height={e.size} fill={ember} />
             </g>
@@ -184,7 +184,7 @@ export function Seal({ size, activity = 0, seeking, nodes = [], contacts = [], c
             const [ax, ay, bx, by] = slotLine(SLOTS[sp.slot]);
             const vars = { ['--dx' as any]: `${bx - ax}px`, ['--dy' as any]: `${by - ay}px`, animationDelay: `${sp.delayMs}ms`, animationDuration: `${SPARK_PERIOD_MS}ms` };
             return (
-              <g key={i}>
+              <g key={`${p}:${i}`}>
                 <rect className="rite-spark" x={ax - 0.8} y={ay - 0.8} width={1.6} height={1.6} fill={ember} style={vars} />
                 <circle className="rite-spark-flash" cx={bx} cy={by} r={2.6} fill={ember} style={{ animationDelay: vars.animationDelay, animationDuration: vars.animationDuration }} />
               </g>

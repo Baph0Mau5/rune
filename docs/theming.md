@@ -28,7 +28,7 @@ turning the other, a blood {7/3} over a faint bone {7/2}, and an ember core with
 busier the core, the bigger the core, the brighter the star and glow, and the more embers rise. Each node is a
 rune in a small ring at one of twelve slots, two columns either side as on the T-Display (not the points of the
 star), joined to the seal by a line: it burns ember when it reports and cools to bone, and goes ash with a broken
-line after a minute unheard. The access points the core and its nodes
+line after 75 seconds unheard. The access points the core and its nodes
 heard in the last 60 seconds are sparks inside the star, placed by signal strength (ember when just heard). The
 seal is ash and still while the core is not driving.
 With a core the seal wakes with its nodes. Its power comes from how many nodes are live (heard in the last 75
