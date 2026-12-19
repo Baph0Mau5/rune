@@ -115,12 +115,31 @@ export type Theme = {
   frame?: Frame;
   /** The typeface: Rune's, UMBRAVOX's pixel font, or the user's own file (web and desktop only). */
   font?: FontPick;
+  /** The boot screen's art: Rune's (absent), the theme's background, or the user's own picture. */
+  boot?: BootPick;
 };
 
 export type Rites = { circle: boolean; runeText: boolean; wards: boolean };
 export type Motion = 'full' | 'calm' | 'off';
 export type Frame = 'rune' | 'grimoire';
 export type FontPick = { kind: 'stock' | 'pixel' | 'file'; data?: string; name?: string };
+/** image: a data: URL, as for the background. x: where the picture sits left to right, 0..1 (0.5 = centred). */
+export type BootPick = { kind: 'background' | 'image'; image?: string; x: number };
+/** Rune's own art is slid so the face, about 62 % across the picture, sits mid-pane. */
+export const STOCK_BOOT_X = 0.625;
+/** What the boot screen shows. graded/raw: Rune's art (stock framing); image: a picture at x; fill: the solid or
+ *  gradient background. own: not Rune's art, so the art credit is left off. */
+export type BootArt = { art: 'graded' | 'raw' | 'image' | 'fill'; uri?: string; x: number; own: boolean };
+export function bootArt(t: Theme): BootArt {
+  const b = t.boot, stock: BootArt = { art: 'graded', x: STOCK_BOOT_X, own: false };
+  if (!b) return stock;
+  if (b.kind === 'image') return b.image ? { art: 'image', uri: b.image, x: b.x, own: true } : stock;
+  const bg = t.background;
+  if (bg.kind === 'art') return { art: 'raw', x: STOCK_BOOT_X, own: false };
+  if (bg.kind === 'image' && bg.image) return { art: 'image', uri: bg.image, x: b.x, own: true };
+  if (bg.kind === 'solid' || bg.kind === 'gradient') return { art: 'fill', x: b.x, own: true };
+  return stock;
+}
 export const NO_RITES: Rites = { circle: false, runeText: false, wards: false };
 export const ritesOf = (t: Theme): Rites => t.rites ?? NO_RITES;
 /** The motion to use: the theme's (default full), calmed when the system asks for reduced motion. */
@@ -242,11 +261,11 @@ export const PRESETS: Theme[] = [
   // UMBRAVOX's own palette (its ui/palette.cpp), its rites, the Grimoire frame and its pixel font.
   preset('UMBRAVOX', { bg: '#07040E', text: '#F2E8FF', accent: '#D6C2FF', identity: '#9D7BFF', alert: '#F59E0B', error: '#EF4444' },
     { kind: 'gradient', from: '#07040E', to: '#180F2C', angle: 180, dim: 0.7 },
-    { author: 'UMBRAVOX', effects: { ...FX0, scanlines: true }, rites: { circle: true, runeText: true, wards: true }, motion: 'full', frame: 'grimoire', font: { kind: 'pixel' } }),
+    { author: 'UMBRAVOX', effects: { ...FX0, scanlines: true }, rites: { circle: true, runeText: true, wards: true }, motion: 'full', frame: 'grimoire', font: { kind: 'pixel' }, boot: { kind: 'background', x: 0.5 } }),
   // The T-Display coordinator's GRIMOIRE palette: ground, bone, ember, blood (as dark as still reads), amber.
   preset('GRIMOIRE', { bg: '#030203', text: '#C9B897', accent: '#E0412A', identity: '#B8182A', alert: '#B5720B', error: '#FF3B3B' },
     { kind: 'gradient', from: '#0E0716', to: '#030203', angle: 180, dim: 0.75 },
-    { author: 'UMBRAVOX', effects: { ...FX0, vignette: true, grain: true }, rites: { circle: true, runeText: true, wards: true }, motion: 'full', frame: 'grimoire', font: { kind: 'pixel' } }),
+    { author: 'UMBRAVOX', effects: { ...FX0, vignette: true, grain: true }, rites: { circle: true, runeText: true, wards: true }, motion: 'full', frame: 'grimoire', font: { kind: 'pixel' }, boot: { kind: 'background', x: 0.5 } }),
 ];
 
 // ---------- checks ----------
@@ -350,6 +369,12 @@ export function parseTheme(text: string): { ok: true; theme: Theme } | { ok: fal
   if (f && typeof f === 'object') {
     if (f.kind === 'stock' || f.kind === 'pixel') theme.font = { kind: f.kind };
     else if (f.kind === 'file' && typeof f.data === 'string' && f.data.length <= MAX_FONT && FONT.test(f.data)) theme.font = { kind: 'file', data: f.data, name: str(f.name, 40, 'Font') || 'Font' };
+  }
+  const bt = j.boot;
+  if (bt && typeof bt === 'object') {
+    const x = clamp(bt.x, 0, 1, 0.5);
+    if (bt.kind === 'background') theme.boot = { kind: 'background', x };
+    else if (bt.kind === 'image' && typeof bt.image === 'string' && bt.image.length <= MAX_IMAGE && IMG.test(bt.image)) theme.boot = { kind: 'image', image: bt.image, x };
   }
   return { ok: true, theme };
 }

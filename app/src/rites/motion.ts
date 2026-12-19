@@ -68,6 +68,15 @@ html[data-rite-hold] [class*="rite-"] { animation-play-state: paused !important;
 .rite-trace.rite-cool { animation: rite-trace 300ms linear both, rite-cool 600ms ease-in 300ms both; }
 @keyframes rite-rise { 0% { opacity: 0; transform: translateY(0); } 15% { opacity: 1; } 100% { opacity: 0; transform: translateY(-26px); } }
 .rite-rise { animation: rite-rise 800ms ease-out 420ms both; }
+@keyframes rite-ember-c { 0% { transform: translateY(0); opacity: 1; } 100% { transform: translateY(calc(-1 * var(--rise, 24px))); opacity: 0; } }
+.rite-ember-c { animation-name: rite-ember-c; animation-timing-function: linear; animation-iteration-count: infinite; }
+@keyframes rite-spark { 0% { opacity: 1; transform: translate(0, 0); } 50% { opacity: 1; transform: translate(var(--dx), var(--dy)); } 50.1%, 100% { opacity: 0; transform: translate(var(--dx), var(--dy)); } }
+@keyframes rite-spark-flash { 0%, 49.9% { opacity: 0; } 50% { opacity: 1; } 59%, 100% { opacity: 0; } }
+.rite-spark, .rite-spark-flash { animation-duration: 1000ms; animation-timing-function: linear; animation-iteration-count: infinite; opacity: 0; }
+.rite-spark { animation-name: rite-spark; }
+.rite-spark-flash { animation-name: rite-spark-flash; }
+@keyframes rite-trace7 { from { stroke-dashoffset: 0; } to { stroke-dashoffset: -7; } }
+.rite-trace7 { animation: rite-trace7 3500ms linear infinite; }
 `;
 
 let started = false;
