@@ -76,8 +76,8 @@ function BackCircle() {
   const perMin = boards.reduce((n, b) => n + (b.status === 'connected' ? b.rate?.wifi ?? 0 : 0), 0);
   return (
     <View style={[StyleSheet.absoluteFill, { alignItems: 'center', justifyContent: 'center', opacity: 0.16 + fire * 0.12, overflow: 'hidden' }]} pointerEvents="none">
-      {/* The seal: its outer ring spans about 85% of the shorter side, the sigils sit in columns either side. */}
-      <Seal size={Math.round(Math.min(width, height) * 1.5)} activity={Math.max(0.05, activityOf(perMin))} nodes={hot} columns />
+      {/* The seal: its outer ring spans about 85% of the shorter side, the twelve sigil slots sit either side. */}
+      <Seal size={Math.round(Math.min(width, height) * 1.5)} activity={Math.max(0.05, activityOf(perMin))} nodes={hot} />
     </View>
   );
 }
