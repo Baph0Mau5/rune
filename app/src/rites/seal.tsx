@@ -2,8 +2,11 @@
 // Drawn in the device's units (outer ring radius 80) and scaled. An outer double ring with 24 runes of inscription
 // turning one way; a tick ring and the inner ring turning the other; a faint bone {7/2} under a blood {7/3} that
 // brightens toward ember as the core gets busy; an inner ring of 12 runes; an ember core and embers rising from it;
-// a blood glow behind. Each node is a rune in a small circle at one of the heptagram's points, joined to the seal by a
-// line: a report burns it ember, fading to bone; a node quiet for a minute goes ash and its line breaks.
+// a blood glow behind. Each node is a rune in a small ring at one of the coordinator's 12 slots (two columns either
+// side), joined to the seal by a line: a report burns it ember, fading to bone; a node quiet for a minute goes ash and
+// its line breaks. With `core` (a connected UMBRAVOX core) the seal wakes by power from the live nodes and activity,
+// flickers while nodes are missing, and at twelve live traces the star, burns the inner ring and takes its final form
+// (outer ring to ember, 3x faster), with sparks down the lines and embers from the core. Without it, as it always was.
 // Colours come from the theme (ember = accent, blood = identity, bone = text, ash = text toward the ground), so the
 // GRIMOIRE preset gives the T-Display's look and any other theme its own. Web (the desktop app) only; elsewhere the
 // still circle stands in.
