@@ -33,9 +33,10 @@ export function devBoard(): BoardLive {
     cluster: { role: 'core', linked: true, nodes: 3 },
     cnodes: {
       A1B2: { id: 'A1B2', rx: 800 + Math.floor(now / 2000), lastAt: Math.floor(now / 2000) * 2000 },
-      C3D4: { id: 'C3D4', rx: 455, lastAt: now - 9000 },
-      E5F6: { id: 'E5F6', rx: 61, lastAt: now - 95000 },
+      C3D4: { id: 'C3D4', rx: 455, lastAt: now - 9000, via: '9F00' },
+      E5F6: { id: 'E5F6', rx: 61, lastAt: now - 95000, via: '9F00' },
     },
+    ccoords: { '9F00': { id: '9F00', nodes: 2, rx: 516, lastAt: now - 2000 } },
     log: ['umbravox/2.0.1 core up', 'node A1B2 joined', 'node C3D4 joined', 'stream on'],
   };
 }

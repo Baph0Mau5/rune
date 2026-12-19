@@ -42,6 +42,8 @@ contextBridge.exposeInMainWorld('runeDesktop', {
   openLora() { return ipcRenderer.invoke('lora-open'); },
   subghzSave(who, name, text) { return ipcRenderer.invoke('subghz-save', String(who), String(name), String(text)); },
   subghzPulled(who) { return ipcRenderer.invoke('subghz-pulled', String(who)); },
+  umbravoxSave(core, name, b64) { return ipcRenderer.invoke('umbravox-save', String(core), String(name), String(b64)); },
+  umbravoxPulled(core) { return ipcRenderer.invoke('umbravox-pulled', String(core)); },
   // SIGINT: every past wardrive log as columns (desktop/osint.js).
   osintLoad() { return ipcRenderer.invoke('osint-load'); },
   // Streets: street tiles (Overpass / Geofabrik regions), coverage and route planning (desktop/streets.js).

@@ -232,6 +232,17 @@ async function createWindow() {
     } catch (err) { if (err.code !== 'ENOENT') throw err; }
     return out;
   });
+  // Logs pulled off an UMBRAVOX handheld (app/src/umbravox/pull.ts): ~/Documents/Rune/umbravox/<core>/.
+  const vfiles = require('./vfiles');
+  const umbravoxDir = () => path.join(docs(), 'Rune', 'umbravox');
+  ipcMain.handle('umbravox-save', async (e, core, name, b64) => {
+    if (!ownFrame(e)) throw new Error('not allowed');
+    return vfiles.save(umbravoxDir(), String(core), String(name), String(b64));
+  });
+  ipcMain.handle('umbravox-pulled', async (e, core) => {
+    if (!ownFrame(e)) throw new Error('not allowed');
+    return vfiles.pulled(umbravoxDir(), String(core));
+  });
   // LoRa nodes heard by boards (app/src/lora/boards.ts): ~/Documents/Rune/lora/lora_<date>.csv.
   const loraDir = () => path.join(docs(), 'Rune', 'lora');
   ipcMain.handle('lora-append', async (e, name, text) => {

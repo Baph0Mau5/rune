@@ -1,0 +1,62 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { addFile, toImport, takeChunk, joinBytes, toBase64, parseCluster } from './pullcore.ts';
+
+const b64 = (s) => Buffer.from(s, 'utf8').toString('base64');
+
+test('addFile keeps one entry per name, newest name first', () => {
+  let l = addFile([], { n: 'sessions/WD-0001.csv', b: 10 });
+  l = addFile(l, { n: 'sessions/WD-0003.csv', b: 30 });
+  l = addFile(l, { n: 'sessions/WD-0001.csv', b: 12 });
+  assert.deepEqual(l.map((f) => [f.name, f.size]), [['sessions/WD-0003.csv', 30], ['sessions/WD-0001.csv', 12]]);
+});
+
+test('addFile ignores entries without a name or outside sessions/ and captures/', () => {
+  assert.deepEqual(addFile([], { b: 3 }), []);
+  assert.deepEqual(addFile([], { n: 'themes/x/theme.json', b: 3 }), []);
+  assert.deepEqual(addFile([], { n: 'sessions/../x', b: 3 }), []);
+});
+
+test('toImport picks files that are new or have grown since the last import', () => {
+  const files = [{ name: 'sessions/a.csv', size: 10 }, { name: 'sessions/b.csv', size: 20 }, { name: 'captures/c.pcap', size: 5 }];
+  assert.deepEqual(toImport(files, { 'sessions/a.csv': 10, 'sessions/b.csv': 15 }), ['sessions/b.csv', 'captures/c.pcap']);
+});
+
+test('takeChunk takes the chunk at the expected offset', () => {
+  const r = takeChunk({ got: 0 }, { o: 0, e: 5, d: b64('hello') });
+  assert.equal(r.action, 'take');
+  assert.equal(r.got, 5);
+  assert.equal(Buffer.from(r.bytes).toString('utf8'), 'hello');
+});
+
+test('takeChunk asks to resume from the gap when a chunk went missing, and ignores repeats', () => {
+  assert.equal(takeChunk({ got: 5 }, { o: 10, e: 15, d: b64('world') }).action, 'resume');
+  assert.equal(takeChunk({ got: 10 }, { o: 5, e: 10, d: b64('world') }).action, 'ignore');
+});
+
+test('takeChunk treats a chunk whose length does not match its offsets as a gap', () => {
+  assert.equal(takeChunk({ got: 0 }, { o: 0, e: 6, d: b64('hello') }).action, 'resume');
+});
+
+test('joinBytes and toBase64 round-trip binary data', () => {
+  const a = new Uint8Array([0, 255, 1]), b = new Uint8Array([2, 3]);
+  const all = joinBytes([a, b]);
+  assert.deepEqual([...all], [0, 255, 1, 2, 3]);
+  assert.equal(toBase64(all), Buffer.from([0, 255, 1, 2, 3]).toString('base64'));
+});
+
+test('parseCluster keeps the coordinator each node reports through, and the coordinators', () => {
+  const now = 100000;
+  const c = parseCluster({ t: 'cluster', role: 'core', list: [{ id: 'A1B2', rx: 3, age: 2 }, { id: 'C3D4', rx: 4, age: 1, via: '9F00' }],
+    coords: [{ id: '9F00', nodes: 1, rx: 4, age: 5 }] }, now);
+  assert.equal(c.nodes.A1B2.via, undefined);
+  assert.equal(c.nodes.C3D4.via, '9F00');
+  assert.equal(c.nodes.C3D4.lastAt, now - 1000);
+  assert.deepEqual(c.coords['9F00'], { id: '9F00', nodes: 1, rx: 4, lastAt: now - 5000 });
+});
+
+test('parseCluster from firmware without coordinators gives an empty coordinator map', () => {
+  const c = parseCluster({ t: 'cluster', role: 'core', list: [{ id: 'A1B2', rx: 3, age: 2 }] }, 0);
+  assert.deepEqual(c.coords, {});
+  assert.equal(Object.keys(c.nodes).length, 1);
+});

@@ -1,0 +1,74 @@
+// The pure part of pulling logs off an UMBRAVOX handheld over its Sigil link (umbravox/pull.ts does the
+// sending and the store). Protocol: docs/superpowers/specs/2026-12-19-umbravox-handheld-import-design.md.
+// No imports, so `node --test app/src/umbravox/pullcore.test.mjs` runs it as is.
+
+export type VFile = { name: string; size: number; pulled?: number | null };
+export type Coord = { id: string; nodes: number; rx: number; lastAt: number };
+export type TreeNode = { id: string; rx: number; lastAt: number; via?: string };
+
+const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : 0);
+// Only the two folders the handheld offers, and never a way out of them.
+const okName = (n: string) => /^(sessions|captures)\/[^/]+$/.test(n) && !n.includes('..');
+
+/** One {"t":"vfile"} line into the list: one entry per name, newest (highest) name first. */
+export function addFile(list: VFile[], j: { n?: unknown; b?: unknown }): VFile[] {
+  const name = typeof j.n === 'string' ? j.n : '';
+  if (!okName(name)) return list;
+  const prev = list.find((f) => f.name === name);
+  return [...list.filter((f) => f.name !== name), { name, size: num(j.b), pulled: prev?.pulled ?? null }]
+    .sort((a, b) => b.name.localeCompare(a.name));
+}
+
+/** Names that are not on disk yet, or are bigger on the card than on disk (a session still growing). */
+export function toImport(files: VFile[], onDisk: Record<string, number>): string[] {
+  return files.filter((f) => onDisk[f.name] == null || onDisk[f.name] < f.size).map((f) => f.name);
+}
+
+function fromBase64(d: string): Uint8Array | null {
+  try {
+    const s = atob(d);
+    const out = new Uint8Array(s.length);
+    for (let i = 0; i < s.length; i++) out[i] = s.charCodeAt(i);
+    return out;
+  } catch { return null; }
+}
+
+export function toBase64(bytes: Uint8Array): string {
+  let s = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return btoa(s);
+}
+
+export function joinBytes(parts: Uint8Array[]): Uint8Array {
+  const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
+  let at = 0;
+  for (const p of parts) { out.set(p, at); at += p.length; }
+  return out;
+}
+
+/** One {"t":"vchunk"} against the bytes received so far. take: append `bytes`, now `got`.
+ *  resume: a chunk went missing (or arrived damaged), ask again from `got`. ignore: a repeat. */
+export function takeChunk(job: { got: number }, j: { o?: unknown; e?: unknown; d?: unknown }):
+  { action: 'take'; got: number; bytes: Uint8Array } | { action: 'resume' | 'ignore' } {
+  const o = num(j.o);
+  if (o < job.got) return { action: 'ignore' };
+  if (o > job.got) return { action: 'resume' };
+  const bytes = fromBase64(String(j.d ?? ''));
+  if (!bytes || (j.e != null && num(j.e) - o !== bytes.length)) return { action: 'resume' };
+  return { action: 'take', got: o + bytes.length, bytes };
+}
+
+/** A full `cluster` reply: nodes (with the coordinator each reports through) and the live coordinators. */
+export function parseCluster(j: any, now: number): { nodes: Record<string, TreeNode>; coords: Record<string, Coord> } {
+  const nodes: Record<string, TreeNode> = {};
+  for (const x of Array.isArray(j?.list) ? j.list : []) {
+    if (!x || typeof x.id !== 'string') continue;
+    nodes[x.id] = { id: x.id, rx: num(x.rx), lastAt: now - num(x.age) * 1000, ...(typeof x.via === 'string' && x.via ? { via: x.via } : {}) };
+  }
+  const coords: Record<string, Coord> = {};
+  for (const x of Array.isArray(j?.coords) ? j.coords : []) {
+    if (!x || typeof x.id !== 'string') continue;
+    coords[x.id] = { id: x.id, nodes: num(x.nodes), rx: num(x.rx), lastAt: now - num(x.age) * 1000 };
+  }
+  return { nodes, coords };
+}

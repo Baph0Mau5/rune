@@ -6,6 +6,8 @@ import { Fix, beginDrive, endDrive, getDrive, logRow, wigleAuth } from './drivel
 import { flipperBoards, idFromBle, noteFlipperBoard } from './bridge';
 import { addSubGhzFind, dropSubGhzSource, setSubGhzStatus } from '../subghz/store';
 import { dropFlipperLogs, onFlipperLogLine } from '../subghz/pull';
+import { dropCoreFiles, noteFilesUnsupported, onUmbravoxFileLine } from '../umbravox/pull';
+import { parseCluster } from '../umbravox/pullcore';
 import { noteAp } from '../drive/feed';
 import { dropLoraBoard, getBoardLora, onBoardLoraLine } from '../lora/boards';
 import { noteCapture } from '../map/captures';
@@ -134,7 +136,7 @@ function onEvent(m: any) {
     // Through a Rune Link a board can be 'connected' before pairing is done (subscribing needs no
     // encryption, commands do): there the prompt closes only when the Link says pairing is over.
     if (m.state === 'connected' && state.passkeyFor === m.address && m.via !== 'rune-link') set({ passkeyFor: null });
-    if (m.state !== 'connected') { dropSubGhzSource(m.address); dropFlipperLogs(m.address); dropLoraBoard(m.address); }
+    if (m.state !== 'connected') { dropSubGhzSource(m.address); dropFlipperLogs(m.address); dropCoreFiles(m.address); dropLoraBoard(m.address); }
     // Every board streams its captures the way a Biscuit does (each sighting as it happens) and Rune
     // drops the repeats (drive/feed.ts). A board forgets "stream on" when its link drops, so it is
     // sent on every connect, including links a Rune Link kept across a Rune restart.
@@ -349,6 +351,9 @@ function onLine(address: string, raw: string) {
   const p: Partial<BoardLive> = { heardAt: now };
   // SD-card logs from a Flipper (subghz/pull.ts): file lists and pulled chunks, kept out of the board log.
   if (typeof j.t === 'string' && j.t.startsWith('sg') && onFlipperLogLine(address, j)) { patch(address, p); return; }
+  // SD-card logs from an UMBRAVOX handheld (umbravox/pull.ts), and its answer when its firmware cannot send them.
+  if (typeof j.t === 'string' && /^v(file|files|chunk|done)$/.test(j.t) && onUmbravoxFileLine(address, j)) { patch(address, p); return; }
+  if (j.t === 'err' && j.why === 'unsupported' && /^file/.test(String(j.cmd ?? ''))) { noteFilesUnsupported(address); patch(address, p); return; }
   // LoRa (boards with an SX1262): nodes and radio settings, kept in lora/boards.ts.
   if ((j.t === 'lora' || j.t === 'lorastat' || j.t === 'loranode') && onBoardLoraLine(address, b.name, j)) { patch(address, p); return; }
   switch (j.t) {
@@ -387,13 +392,16 @@ function onLine(address: string, raw: string) {
         // A core's full reply lists its nodes; the role event does not, so keep the last list until the next reply.
         if (j.role !== 'core') p.cnodes = undefined;
         else if (Array.isArray(j.list)) {
+          // An UMBRAVOX handheld also says which coordinator each node reports through, and lists the coordinators.
+          const tree = parseCluster(j, now);
           const all: Record<string, ClusterNode> = {};
-          for (const x of j.list) if (x && typeof x.id === 'string') all[x.id] = { id: x.id, rx: Number(x.rx) || 0, lastAt: now - (Number(x.age) || 0) * 1000 };
+          for (const x of Object.values(tree.nodes)) all[x.id] = x;
           p.cnodes = all;
+          p.ccoords = tree.coords;
         }
       }
       // A node joined or went quiet: ask the core for its list now rather than at the next poll.
-      if (j.ev === 'node_join' || j.ev === 'node_lost' || j.ev === 'role') bridge()?.send(address, 'cluster').catch(() => {});
+      if (j.ev === 'node_join' || j.ev === 'node_lost' || j.ev === 'coord_join' || j.ev === 'coord_lost' || j.ev === 'role') bridge()?.send(address, 'cluster').catch(() => {});
       break;
     case 'upload': if (j.state) p.upload = j; break;
     // Dragon Detector over USB (desktop/serial.js): its detector view and node state.
