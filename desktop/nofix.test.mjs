@@ -382,3 +382,44 @@ test('F2: a file without its column line keeps its first row; only DEFAULT_COLUM
   const q = nf.parseNofix(HEAD + ROW_PLAIN);
   assert.equal(q.rows.length, 1);
 });
+
+// Final review F1: a hint that placed rows is saved under anchors/ and used on every later run.
+test('F1: a placement made from a hint survives a later run with no hint', async () => {
+  const r = rig({ 'core1/nofix/WD-0006.csv': NF_HEAD + ROW_PLAIN, 'tracks/a.csv': TRACK_PT });
+  const hint = { boot: 7, ms: 1000, utc: UTC };
+  assert.deepEqual(await nf.placeAll(r.base, 'core1', r.tracks, hint), { '0006': { placed: 1, unplaced: 0 } });
+  assert.equal(rd(path.join(r.core, 'anchors', 'WD-0006.csv')), `#anchor,7,1000,${UTC},rune\n`);
+  assert.deepEqual(await nf.placeAll(r.base, 'core1', r.tracks), { '0006': { placed: 1, unplaced: 0 } });
+  assert.ok(fs.existsSync(path.join(r.core, 'sessions', 'WD-0006-placed.csv')));
+  // a later hint for another boot (the next power-on) changes nothing either
+  assert.deepEqual(await nf.placeAll(r.base, 'core1', r.tracks, { boot: 8, ms: 5, utc: UTC + 999 }), { '0006': { placed: 1, unplaced: 0 } });
+  assert.deepEqual(fs.readdirSync(path.join(r.core, 'anchors')), ['WD-0006.csv']);
+});
+
+test('F1: a saved hint counts as a rune anchor: an in-file gnss anchor still wins', async () => {
+  const r = rig({ 'core1/nofix/WD-0007.csv': NF_HEAD + ANCHOR + ROW_PLAIN, 'tracks/a.csv': TRACK_PT,
+    'core1/anchors/WD-0007.csv': `#anchor,7,1000,${UTC + 3600},rune\n` });
+  assert.deepEqual(await nf.placeAll(r.base, 'core1', r.tracks), { '0007': { placed: 1, unplaced: 0 } });
+});
+
+test('F1: a saved hint is used for a file without an anchor; it is not saved again when an anchor exists', async () => {
+  const r = rig({ 'core1/nofix/WD-0008.csv': NF_HEAD + ANCHOR + ROW_PLAIN, 'tracks/a.csv': TRACK_PT });
+  await nf.placeAll(r.base, 'core1', r.tracks, { boot: 7, ms: 1000, utc: UTC });
+  assert.ok(!fs.existsSync(path.join(r.core, 'anchors')));   // the file's own anchor was used
+});
+
+test('F1: a hint with boot 0 is ignored', async () => {
+  assert.equal(nf.pickAnchor([], 0, { boot: 0, ms: 1, utc: 2 }), null);
+  const head0 = '#umbravox-nofix,v1,boot=0\n' + DEFAULT_COLS + '\n';
+  const row0 = '02:00:00:00:00:01,"X",[ESS],4,2427,-88,1000,2000,0\n';
+  const r = rig({ 'core1/nofix/WD-0009.csv': head0 + row0, 'tracks/a.csv': TRACK_PT });
+  assert.deepEqual(await nf.placeAll(r.base, 'core1', r.tracks, { boot: 0, ms: 1000, utc: UTC }), { '0009': { placed: 0, unplaced: 1 } });
+  assert.ok(!fs.existsSync(path.join(r.core, 'anchors')));
+});
+const DEFAULT_COLS = 'MAC,SSID,AuthMode,Channel,Frequency,RSSI,first_ms,last_ms,boot';
+
+test('F1: a hint that is not whole numbers is ignored (it could not be saved and read back)', () => {
+  assert.equal(nf.pickAnchor([], 7, { boot: 7, ms: 1.5, utc: 2 }), null);
+  assert.equal(nf.pickAnchor([], 7, { boot: 7, ms: 1, utc: 2.5 }), null);
+  assert.equal(nf.pickAnchor([], 7, { boot: '7', ms: 1, utc: 2 }), null);
+});

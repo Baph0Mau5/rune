@@ -109,7 +109,8 @@ function row(rec) {
 
 /**
  * The anchor for `boot`: its latest `gnss`, else its latest `rune` (latest = highest ms, then later in the file),
- * else `hint` (the current connection's `time` reply) when hint.boot === boot. Returns { boot, ms, utc } or null.
+ * else `hint` (the current connection's `time` reply) when hint.boot === boot. A hint with boot 0 is ignored: the
+ * firmware falls back to boot 0 when its NVS is unusable, so every power-on would share it. Returns { boot, ms, utc } or null.
  */
 function pickAnchor(anchors, boot, hint) {
   const latest = (from) => {
@@ -119,7 +120,7 @@ function pickAnchor(anchors, boot, hint) {
   };
   const a = latest('gnss') || latest('rune');
   if (a) return { boot: a.boot, ms: a.ms, utc: a.utc };
-  if (hint && hint.boot === boot && Number.isFinite(hint.ms) && Number.isFinite(hint.utc)) return { boot, ms: hint.ms, utc: hint.utc };
+  if (hint && hint.boot === boot && hint.boot !== 0 && Number.isInteger(hint.ms) && Number.isInteger(hint.utc)) return { boot, ms: hint.ms, utc: hint.utc };
   return null;
 }
 
@@ -196,6 +197,7 @@ function wigleRow(r, at, lat, lon) {
 // ---- file IO ----------------------------------------------------------------------------------------------
 // <base>/<core>/nofix/WD-<stamp>.csv  ->  <base>/<core>/sessions/WD-<stamp>-placed.csv (WiGLE rows, goes to Uploads)
 //                                         <base>/<core>/unplaced/WD-<stamp>.csv       (for the owner; never under sessions/)
+//                                         <base>/<core>/anchors/WD-<stamp>.csv        (a used time hint, kept: see below)
 const fs = require('fs');
 const path = require('path');
 const { coreDir } = require('./vfiles');
@@ -256,7 +258,13 @@ async function placeAllNow(base, core, tracksDir, hint) {
     const text = await readText(path.join(root, 'nofix', name));
     const parsed = parseNofix(text);
     const points = tracks.concat(parseGpx(await readText(path.join(root, 'sessions', `WD-${stampId}.gpx`))));
-    const anchor = pickAnchor(parsed.anchors, parsed.boot, hint);
+    // A time hint lasts one connection, so one that timed this file is saved next to it (keyed by stamp, so it can
+    // never apply to another file) and read back on every run as a rune anchor. Without it the next connect would
+    // undo the placement.
+    const anchorFile = path.join(root, 'anchors', `WD-${stampId}.csv`);
+    const anchors = parsed.anchors.concat(parseNofix(await readText(anchorFile)).anchors.filter((a) => a.from === 'rune'));
+    const anchor = pickAnchor(anchors, parsed.boot, hint);
+    if (anchor && !pickAnchor(anchors, parsed.boot)) await writeAtomic(anchorFile, `#anchor,${anchor.boot},${anchor.ms},${anchor.utc},rune\n`);
     const { placed, unplaced } = place(parsed.rows, anchor, points);
     const placedFile = path.join(root, 'sessions', `WD-${stampId}-placed.csv`);
     const unplacedFile = path.join(root, 'unplaced', `WD-${stampId}.csv`);

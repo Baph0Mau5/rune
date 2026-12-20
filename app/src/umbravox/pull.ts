@@ -200,7 +200,7 @@ const hints = new Map<string, { boot: number; ms: number; utc: number }>();
 export function noteTimeSent(address: string, utc: number) { sentUtc.set(address, utc); }
 export function onTimeReply(address: string, j: any) {
   const h = parseTimeReply(j, sentUtc.get(address) ?? NaN);
-  if (h && Number.isFinite(h.utc)) hints.set(address, h);
+  if (h && Number.isFinite(h.utc)) { hints.set(address, h); placeNofix(address); }   // a late reply still places (and saves) rows
 }
 export function timeHint(address: string) { return hints.get(address); }
 
