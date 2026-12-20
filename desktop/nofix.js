@@ -10,56 +10,52 @@ const WIGLE_HEADER =
   + 'MAC,SSID,AuthMode,FirstSeen,Channel,Frequency,RSSI,CurrentLatitude,CurrentLongitude,AltitudeMeters,AccuracyMeters,RCOIs,MfgrId,Type\n';
 
 /**
- * RFC 4180 records: [{ raw, fields, ok }]. Quote-aware, so a quoted field may hold commas, doubled quotes and
- * line breaks; a record ends only at a line break outside quotes. `raw` is the record's text without its line
- * ending. Blank records are skipped.
- *
- * Strict, because a file cut mid-row (MAC,"TESTN) leaves an open quote that would flip the quote parity of
- * everything after it. A closing quote must be followed by a comma, a line end or the end of the text; a quote
- * may not appear inside an unquoted field; the text may not end inside quotes. A record that breaks any of these
- * is cut back to its first physical line, returned with ok: false, and parsing resyncs at the next line, so it
- * never swallows or merges the well-formed record after it.
+ * Records: [{ raw, fields, ok }], one per physical line (LF, with an optional CR before it). Within a line,
+ * fields are split the RFC 4180 way: a quoted field may hold commas and doubled quotes. A field never holds a
+ * line break: the firmware maps every non-printable SSID byte to '.', so a quote still open at the end of a line
+ * means the line was cut (a power cut, a card pulled) and it is malformed. That keeps one cut row from shifting
+ * the quote parity of the rest of the file, so an SSID can never put a line of its own at a record start.
+ * Strict: a closing quote must be followed by a comma or the line end, and a quote may not appear inside an
+ * unquoted field. A malformed line comes back with ok: false and fields: []. Blank lines are skipped.
  */
 function records(text) {
   const out = [];
-  const s = String(text ?? '');
-  let i = 0;
-  while (i < s.length) {
-    const start = i, fields = [];
-    let field = '', inQ = false, ok = true, atFieldStart = true;
-    for (; i < s.length && ok; i++) {
-      const c = s[i];
-      if (inQ) {
-        if (c === '"') {
-          if (s[i + 1] === '"') { field += '"'; i++; continue; }
-          inQ = false;
-          const n = s[i + 1];
-          if (!(n === undefined || n === ',' || n === '\n' || (n === '\r' && (s[i + 2] === '\n' || s[i + 2] === undefined)))) ok = false;
-        } else field += c;
-      } else if (c === '"') {
-        if (atFieldStart) { inQ = true; atFieldStart = false; } else ok = false;
-      } else if (c === ',') { fields.push(field); field = ''; atFieldStart = true; }
-      else if (c === '\n') break;
-      else { field += c; atFieldStart = false; }
-    }
-    if (inQ) ok = false;
-    if (!ok) {
-      // Malformed: keep only its first physical line and resync at the next one.
-      const nl = s.indexOf('\n', start);
-      const end = nl < 0 ? s.length : nl;
-      i = end + 1;
-      const raw = s.slice(start, end).replace(/\r$/, '');
-      if (raw !== '') out.push({ raw, fields: [], ok: false });
-      continue;
-    }
-    let raw = s.slice(start, i);
-    i++;                                          // past the \n (or the end)
-    if (raw.endsWith('\r')) { raw = raw.slice(0, -1); if (field.endsWith('\r')) field = field.slice(0, -1); }
-    fields.push(field);
+  for (let raw of String(text ?? '').split('\n')) {
+    if (raw.endsWith('\r')) raw = raw.slice(0, -1);
     if (raw === '') continue;
-    out.push({ raw, fields, ok });
+    const fields = split(raw);
+    out.push(fields ? { raw, fields, ok: true } : { raw, fields: [], ok: false });
   }
   return out;
+}
+
+// One line's fields, or null if the line is malformed.
+function split(line) {
+  const fields = [];
+  let field = '', i = 0;
+  for (;;) {
+    if (line[i] === '"') {
+      for (i++; ; i++) {
+        if (i >= line.length) return null;                  // quote still open at the line end
+        if (line[i] === '"') {
+          if (line[i + 1] === '"') { field += '"'; i++; continue; }
+          i++;
+          break;
+        }
+        field += line[i];
+      }
+      if (i < line.length && line[i] !== ',') return null;  // text after a closing quote
+    } else {
+      for (; i < line.length && line[i] !== ','; i++) {
+        if (line[i] === '"') return null;                   // a quote inside an unquoted field
+        field += line[i];
+      }
+    }
+    fields.push(field);
+    field = '';
+    if (i >= line.length) return fields;
+    i++;                                                    // past the comma
+  }
 }
 
 const INT = /^-?\d+$/;
@@ -68,8 +64,9 @@ const int = (f) => (INT.test(f) ? Number(f) : NaN);
 
 /**
  * nofix.csv text -> { boot, anchors, rows }. `#` lines are comments (only at the start of a record).
- * Once a malformed record has been seen, later #anchor lines are ignored: the resync after it may land inside a
- * quoted SSID, and an SSID must never set the clock. Anchors before it still count.
+ * Once a record has been seen that is malformed or not a good row (field count, MAC, integer columns), later
+ * #anchor lines are ignored: a cut row may have joined an SSID's bytes, and an SSID must never set the clock.
+ * Anchors before it still count.
  */
 function parseNofix(text) {
   let boot = null, sawHeader = false, tainted = false;
@@ -88,7 +85,10 @@ function parseNofix(text) {
       continue;
     }
     if (!sawHeader && rec.ok) { sawHeader = true; continue; }   // the column header (a malformed line is never taken for it)
-    rows.push(row(rec));
+    const r = row(rec);
+    if (!r.good) tainted = true;                             // any record that is not a good row distrusts later anchors
+    delete r.good;
+    rows.push(r);
   }
   return { boot, anchors, rows };
 }
@@ -99,10 +99,10 @@ function row(rec) {
   if (!good) {
     // Kept, so it ends up in unplaced/ with its bytes, never lost. NaN times mean place() cannot time it.
     return { raw: rec.raw, mac: f[0] ?? '', ssid: f[1] ?? '', auth: f[2] ?? '',
-      chan: NaN, freq: NaN, rssi: NaN, first: NaN, last: NaN, boot: null };
+      chan: NaN, freq: NaN, rssi: NaN, first: NaN, last: NaN, boot: null, good: false };
   }
   return { raw: rec.raw, mac: f[0], ssid: f[1], auth: f[2], chan: int(f[3]), freq: int(f[4]), rssi: int(f[5]),
-    first: int(f[6]), last: int(f[7]), boot: int(f[8]) };
+    first: int(f[6]), last: int(f[7]), boot: int(f[8]), good: true };
 }
 
 /**

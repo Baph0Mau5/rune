@@ -33,12 +33,13 @@ test('empty file and header-only file give no rows', () => {
 });
 
 test('a quoted ssid holding a newline and #anchor cannot forge an anchor', () => {
+  // The firmware never writes a line break in a field, so such a row is two malformed lines around the #anchor
+  // line, which is ignored because a malformed line came before it. Nothing is dropped.
   const forged = '02:00:00:00:00:01,"x\n#anchor,7,0,1,gnss\n",[ESS],1,2412,-50,1,2,7\n';
   const p = nf.parseNofix(HEAD + forged);
   assert.deepEqual(p.anchors, []);
-  assert.equal(p.rows.length, 1);
-  assert.equal(p.rows[0].ssid, 'x\n#anchor,7,0,1,gnss\n');
-  assert.equal(p.rows[0].first, 1);
+  assert.deepEqual(p.rows.map((r) => r.raw), ['02:00:00:00:00:01,"x', '",[ESS],1,2412,-50,1,2,7']);
+  assert.ok(p.rows.every((r) => !Number.isFinite(r.first)));
 });
 
 test('anchor picks: gnss over rune', () => {
@@ -210,4 +211,37 @@ test('a genuine anchor before a malformed row is used; anchors after it are not'
 test('text after a closing quote, or a quote inside an unquoted field, is malformed', () => {
   const recs = nf.records('a,"b"c,d\ne,f"g,h\n"ok",1\n');
   assert.deepEqual(recs.map((r) => [r.raw, r.ok]), [['a,"b"c,d', false], ['e,f"g,h', false], ['"ok",1', true]]);
+});
+
+// Fix round 2: the firmware never writes CR or LF inside a field, so each physical line is one record.
+test("after a partial row, an ssid starting with a line break cannot forge an anchor (LF and CRLF)", () => {
+  for (const eol of ['\n', '\r\n']) {
+    const forger = `02:00:00:00:00:01,"${eol}#anchor,7,99999999,1,gnss${eol}",[ESS],1,2412,-50,1000,2000,7${eol}`;
+    for (const partial of ['02:00:00:00:00:09,"TESTN', '02:00:00:00:00:09,"TESTN' + eol]) {
+      const p = nf.parseNofix(HEAD + `#anchor,7,1000,${UTC},gnss${eol}` + partial + forger);
+      assert.deepEqual(p.anchors, [{ boot: 7, ms: 1000, utc: UTC, from: 'gnss' }], JSON.stringify(partial + forger));
+    }
+  }
+});
+
+test('a quoted field reaching the line end makes that line malformed; the next line still parses', () => {
+  const recs = nf.records('a,"b\nc,d\r\n"e",1\r\n');
+  assert.deepEqual(recs.map((r) => [r.raw, r.ok]), [['a,"b', false], ['c,d', true], ['"e",1', true]]);
+  const p = nf.parseNofix(HEAD + '02:00:00:00:00:09,"open\n' + ROW_PLAIN);
+  assert.deepEqual(p.rows.map((r) => [r.raw, Number.isFinite(r.first)]),
+    [['02:00:00:00:00:09,"open', false], [ROW_PLAIN.slice(0, -1), true]]);
+});
+
+test('a bad-mac row taints later anchors', () => {
+  const p = nf.parseNofix(HEAD + `#anchor,7,1000,${UTC},rune\n` + '02:00:00,"X",[ESS],1,2412,-50,1,2,7\n'
+    + `#anchor,7,2000,${UTC + 5},gnss\n` + ROW_PLAIN);
+  assert.deepEqual(p.anchors, [{ boot: 7, ms: 1000, utc: UTC, from: 'rune' }]);
+});
+
+test('a wrong field count or non-integer column taints later anchors too', () => {
+  for (const bad of ['02:00:00:00:00:01,"X",[ESS],1,2412\n', '02:00:00:00:00:01,"X",[ESS],1,2412,-50,1,2x,7\n']) {
+    const p = nf.parseNofix(HEAD + bad + `#anchor,7,2000,${UTC},gnss\n` + ROW_PLAIN);
+    assert.deepEqual(p.anchors, []);
+    assert.equal(p.rows.length, 2);
+  }
 });
