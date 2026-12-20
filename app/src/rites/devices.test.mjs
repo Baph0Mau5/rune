@@ -8,8 +8,8 @@ test('assignSlots: a device keeps its slot; a newcomer takes the end; a leaver f
   assert.deepEqual(assignSlots(['a', 'b', 'c'], ['c', 'a']), ['a', 'c']);
 });
 
-test('assignSlots: at most seven', () => {
-  assert.equal(assignSlots([], ['1', '2', '3', '4', '5', '6', '7', '8', '9']).length, 7);
+test('assignSlots: at most twelve', () => {
+  assert.equal(assignSlots([], Array.from({ length: 14 }, (_, i) => String(i + 1))).length, 12);
 });
 
 test('sealNodesOf: connected devices are live and burn from when they were last heard; dropped ones are ash; off ones are gone', () => {
