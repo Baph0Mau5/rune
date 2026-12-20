@@ -12,7 +12,13 @@ const WIGLE_HEADER =
 /**
  * RFC 4180 records: [{ raw, fields, ok }]. Quote-aware, so a quoted field may hold commas, doubled quotes and
  * line breaks; a record ends only at a line break outside quotes. `raw` is the record's text without its line
- * ending. `ok` is false for a record left open by an unterminated quote. Blank records are skipped.
+ * ending. Blank records are skipped.
+ *
+ * Strict, because a file cut mid-row (MAC,"TESTN) leaves an open quote that would flip the quote parity of
+ * everything after it. A closing quote must be followed by a comma, a line end or the end of the text; a quote
+ * may not appear inside an unquoted field; the text may not end inside quotes. A record that breaks any of these
+ * is cut back to its first physical line, returned with ok: false, and parsing resyncs at the next line, so it
+ * never swallows or merges the well-formed record after it.
  */
 function records(text) {
   const out = [];
@@ -21,21 +27,34 @@ function records(text) {
   while (i < s.length) {
     const start = i, fields = [];
     let field = '', inQ = false, ok = true, atFieldStart = true;
-    for (; i < s.length; i++) {
+    for (; i < s.length && ok; i++) {
       const c = s[i];
       if (inQ) {
         if (c === '"') {
-          if (s[i + 1] === '"') { field += '"'; i++; } else inQ = false;
+          if (s[i + 1] === '"') { field += '"'; i++; continue; }
+          inQ = false;
+          const n = s[i + 1];
+          if (!(n === undefined || n === ',' || n === '\n' || (n === '\r' && (s[i + 2] === '\n' || s[i + 2] === undefined)))) ok = false;
         } else field += c;
-      } else if (c === '"' && atFieldStart) { inQ = true; atFieldStart = false; }
-      else if (c === ',') { fields.push(field); field = ''; atFieldStart = true; }
+      } else if (c === '"') {
+        if (atFieldStart) { inQ = true; atFieldStart = false; } else ok = false;
+      } else if (c === ',') { fields.push(field); field = ''; atFieldStart = true; }
       else if (c === '\n') break;
       else { field += c; atFieldStart = false; }
     }
     if (inQ) ok = false;
+    if (!ok) {
+      // Malformed: keep only its first physical line and resync at the next one.
+      const nl = s.indexOf('\n', start);
+      const end = nl < 0 ? s.length : nl;
+      i = end + 1;
+      const raw = s.slice(start, end).replace(/\r$/, '');
+      if (raw !== '') out.push({ raw, fields: [], ok: false });
+      continue;
+    }
     let raw = s.slice(start, i);
     i++;                                          // past the \n (or the end)
-    if (raw.endsWith('\r')) { raw = raw.slice(0, -1); if (field.endsWith('\r') && !inQ) field = field.slice(0, -1); }
+    if (raw.endsWith('\r')) { raw = raw.slice(0, -1); if (field.endsWith('\r')) field = field.slice(0, -1); }
     fields.push(field);
     if (raw === '') continue;
     out.push({ raw, fields, ok });
@@ -44,25 +63,31 @@ function records(text) {
 }
 
 const INT = /^-?\d+$/;
+const MAC = /^[0-9A-Fa-f]{2}(?::[0-9A-Fa-f]{2}){5}$/;
 const int = (f) => (INT.test(f) ? Number(f) : NaN);
 
-/** nofix.csv text -> { boot, anchors, rows }. `#` lines are comments (only at the start of a record). */
+/**
+ * nofix.csv text -> { boot, anchors, rows }. `#` lines are comments (only at the start of a record).
+ * Once a malformed record has been seen, later #anchor lines are ignored: the resync after it may land inside a
+ * quoted SSID, and an SSID must never set the clock. Anchors before it still count.
+ */
 function parseNofix(text) {
-  let boot = null, sawHeader = false;
+  let boot = null, sawHeader = false, tainted = false;
   const anchors = [], rows = [];
   for (const rec of records(text)) {
-    if (rec.raw[0] === '#') {
+    if (!rec.ok) tainted = true;
+    if (rec.ok && rec.raw[0] === '#') {
       const f = rec.fields;
       if (f[0] === '#anchor') {
         const a = { boot: int(f[1] ?? ''), ms: int(f[2] ?? ''), utc: int(f[3] ?? ''), from: f[4] };
-        if (f.length === 5 && rec.ok && [a.boot, a.ms, a.utc].every(Number.isFinite) && (a.from === 'gnss' || a.from === 'rune')) anchors.push(a);
+        if (!tainted && f.length === 5 && [a.boot, a.ms, a.utc].every(Number.isFinite) && (a.from === 'gnss' || a.from === 'rune')) anchors.push(a);
       } else if (boot === null) {
         const m = /^#umbravox-nofix,v\d+,boot=(\d+)$/.exec(rec.raw);
         if (m) boot = Number(m[1]);
       }
       continue;
     }
-    if (!sawHeader) { sawHeader = true; continue; }   // the column header
+    if (!sawHeader && rec.ok) { sawHeader = true; continue; }   // the column header (a malformed line is never taken for it)
     rows.push(row(rec));
   }
   return { boot, anchors, rows };
@@ -70,7 +95,7 @@ function parseNofix(text) {
 
 function row(rec) {
   const f = rec.fields;
-  const good = rec.ok && f.length === 9 && [3, 4, 5, 6, 7, 8].every((k) => INT.test(f[k]));
+  const good = rec.ok && f.length === 9 && MAC.test(f[0]) && [3, 4, 5, 6, 7, 8].every((k) => INT.test(f[k]));
   if (!good) {
     // Kept, so it ends up in unplaced/ with its bytes, never lost. NaN times mean place() cannot time it.
     return { raw: rec.raw, mac: f[0] ?? '', ssid: f[1] ?? '', auth: f[2] ?? '',

@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import nf from './nofix.js';
 
-// Golden bytes from the firmware (technomancer sim/test_nofixrow.cpp).
+// Golden bytes from the firmware (technomancer sim/test_nofixrow.cpp), with the boot set to 7 in every row.
 const HEAD = '#umbravox-nofix,v1,boot=7\nMAC,SSID,AuthMode,Channel,Frequency,RSSI,first_ms,last_ms,boot\n';
 const ROW_PLAIN = '02:00:00:00:00:01,"TESTNET-A",[WPA2-PSK-CCMP][ESS],4,2427,-88,1000,2000,7\n';
 const ROW_QUOTED = '02:00:00:00:00:01,"a,""b""",[ESS],1,2412,-50,1,2,7\n';
@@ -157,4 +157,57 @@ test('WIGLE_HEADER is the handheld wifi.csv header', () => {
   assert.equal(nf.WIGLE_HEADER,
     'WigleWifi-1.6,appRelease=umbravox,model=NM-CYD-C5,release=1,device=esp32c5,display=,board=,brand=UMBRAVOX\n'
     + 'MAC,SSID,AuthMode,FirstSeen,Channel,Frequency,RSSI,CurrentLatitude,CurrentLongitude,AltitudeMeters,AccuracyMeters,RCOIs,MfgrId,Type\n');
+});
+
+// A file cut mid-row (power cut, card pulled) leaves a partial row such as MAC,"TESTN with an open quote.
+const PARTIAL = '02:00:00:00:00:09,"TESTN\n';
+const FORGER = '02:00:00:00:00:01,"x\n#anchor,7,99999999,1,gnss\n",[ESS],1,2412,-50,1000,2000,7\n';
+
+test('after a partial row, a quoted ssid still cannot forge an anchor', () => {
+  for (const partial of [PARTIAL, '02:00:00:00:00:09,"TESTN']) {
+    const p = nf.parseNofix(HEAD + `#anchor,7,1000,${UTC},gnss\n` + partial + FORGER);
+    assert.deepEqual(p.anchors, [{ boot: 7, ms: 1000, utc: UTC, from: 'gnss' }], JSON.stringify(partial));
+    assert.deepEqual(pick(p.anchors, 7), { ms: 1000, utc: UTC });
+  }
+});
+
+test('a partial row does not merge with the valid row after it', () => {
+  const p = nf.parseNofix(HEAD + `#anchor,7,1000,${UTC},gnss\n` + PARTIAL + ROW_PLAIN);
+  assert.equal(p.rows.length, 2);
+  assert.equal(p.rows[0].raw, PARTIAL.slice(0, -1));
+  assert.equal(p.rows[1].raw, ROW_PLAIN.slice(0, -1));
+  assert.equal(p.rows[1].ssid, 'TESTNET-A');
+  const out = nf.place(p.rows, nf.pickAnchor(p.anchors, p.boot), [{ at: T0 + 500, lat: 1, lon: 1 }]);
+  assert.deepEqual(out.placed.map((x) => x.row), [p.rows[1]]);
+  assert.deepEqual(out.unplaced, [{ row: p.rows[0], reason: 'no anchor' }]);
+});
+
+test('a partial row cut into the next on the same line is malformed, not placed', () => {
+  const p = nf.parseNofix(HEAD + `#anchor,7,1000,${UTC},gnss\n` + '02:00:00:00:00:09,"TESTN' + ROW_PLAIN + ROW_EMPTY);
+  assert.equal(p.rows.length, 2);
+  const out = nf.place(p.rows, nf.pickAnchor(p.anchors, p.boot), [{ at: T0 + 500, lat: 1, lon: 1 }]);
+  assert.deepEqual(out.unplaced.map((u) => u.row.raw), ['02:00:00:00:00:09,"TESTN' + ROW_PLAIN.slice(0, -1)]);
+  assert.equal(out.placed.length, 1);
+  assert.equal(out.placed[0].row.raw, ROW_EMPTY.slice(0, -1));
+});
+
+test('a row cut before its ssid and run into the next row is not placed (bad mac)', () => {
+  const p = nf.parseNofix(HEAD + `#anchor,7,1000,${UTC},gnss\n` + '02:00:00' + ROW_PLAIN);
+  const out = nf.place(p.rows, nf.pickAnchor(p.anchors, p.boot), [{ at: T0 + 500, lat: 1, lon: 1 }]);
+  assert.deepEqual(out.placed, []);
+  assert.equal(out.unplaced[0].reason, 'no anchor');
+});
+
+test('a genuine anchor before a malformed row is used; anchors after it are not', () => {
+  const p = nf.parseNofix(HEAD + `#anchor,7,1000,${UTC},rune\n` + PARTIAL
+    + `#anchor,7,2000,${UTC + 5},gnss\n` + ROW_PLAIN);
+  assert.deepEqual(p.anchors, [{ boot: 7, ms: 1000, utc: UTC, from: 'rune' }]);
+  const out = nf.place(p.rows, nf.pickAnchor(p.anchors, p.boot), [{ at: T0 + 500, lat: 1, lon: 1 }]);
+  assert.equal(out.placed.length, 1);
+  assert.equal(out.placed[0].at, T0 + 500);
+});
+
+test('text after a closing quote, or a quote inside an unquoted field, is malformed', () => {
+  const recs = nf.records('a,"b"c,d\ne,f"g,h\n"ok",1\n');
+  assert.deepEqual(recs.map((r) => [r.raw, r.ok]), [['a,"b"c,d', false], ['e,f"g,h', false], ['"ok",1', true]]);
 });
