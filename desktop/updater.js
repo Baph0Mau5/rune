@@ -112,7 +112,7 @@ async function check() {
       const v = String(rel.tag_name || '').replace(/^v/, '');
       const asset = assetFor(rel.assets || []);
       const available = newer(v, state.current);
-      set({ latest: v, notes: String(rel.body || '').slice(0, 4000), url: rel.html_url || '', available, checkedAt: Date.now(),
+      set({ latest: v, notes: String(rel.body || '').slice(0, 20000), url: rel.html_url || '', available, checkedAt: Date.now(),
         asset: asset ? { id: asset.id, name: asset.name, size: asset.size } : null,
         sumsId: (rel.assets || []).find((a) => a.name === 'SHA256SUMS.txt')?.id ?? null,
         error: available && !asset ? `This release has no download for this install (${state.kind}, ${process.arch}).` : null });

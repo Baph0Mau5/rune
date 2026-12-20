@@ -3,6 +3,7 @@ import React, { useEffect, useState } from 'react';
 import { View } from 'react-native';
 import { Body, Check, Heading, HudButton, Leader, Panel, Screen } from '../hudkit';
 import { goTo } from '../nav';
+import { ReleaseNotes } from './notesview';
 
 type UpdateState = {
   current: string; kind: string; distro: string; arch: string; latest: string | null; notes: string; url: string;
@@ -50,7 +51,7 @@ export function UpdatesView() {
       {s.available && s.notes ? (
         <Panel style={{ gap: 6 }}>
           <Heading>{src ? 'NEW COMMITS' : `WHAT'S NEW IN ${s.latest}`}</Heading>
-          <Body small>{s.notes}</Body>
+          {src ? <Body small>{s.notes}</Body> : <ReleaseNotes md={s.notes} />}
         </Panel>
       ) : null}
     </Screen>
