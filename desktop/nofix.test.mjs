@@ -1,0 +1,160 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import nf from './nofix.js';
+
+// Golden bytes from the firmware (technomancer sim/test_nofixrow.cpp).
+const HEAD = '#umbravox-nofix,v1,boot=7\nMAC,SSID,AuthMode,Channel,Frequency,RSSI,first_ms,last_ms,boot\n';
+const ROW_PLAIN = '02:00:00:00:00:01,"TESTNET-A",[WPA2-PSK-CCMP][ESS],4,2427,-88,1000,2000,7\n';
+const ROW_QUOTED = '02:00:00:00:00:01,"a,""b""",[ESS],1,2412,-50,1,2,7\n';
+const ROW_EMPTY = '02:00:00:00:00:01,"",[ESS],1,2412,-50,1,2,7\n';
+const UTC = 1767225600;            // 2026-01-01 00:00:00 UTC
+const T0 = UTC * 1000;
+
+test('parseNofix reads the boot, anchors and rows; ssid unquoted', () => {
+  const p = nf.parseNofix(HEAD + `#anchor,7,1000,${UTC},gnss\n` + ROW_PLAIN + ROW_QUOTED + ROW_EMPTY);
+  assert.equal(p.boot, 7);
+  assert.deepEqual(p.anchors, [{ boot: 7, ms: 1000, utc: UTC, from: 'gnss' }]);
+  assert.equal(p.rows.length, 3);
+  assert.deepEqual(
+    { ...p.rows[0] },
+    { raw: ROW_PLAIN.slice(0, -1), mac: '02:00:00:00:00:01', ssid: 'TESTNET-A', auth: '[WPA2-PSK-CCMP][ESS]',
+      chan: 4, freq: 2427, rssi: -88, first: 1000, last: 2000, boot: 7 });
+  assert.equal(p.rows[1].ssid, 'a,"b"');
+  assert.equal(p.rows[2].ssid, '');
+});
+
+test('empty file and header-only file give no rows', () => {
+  for (const t of ['', HEAD, '#umbravox-nofix,v1,boot=7\n']) {
+    const p = nf.parseNofix(t);
+    assert.deepEqual(p.rows, []);
+    assert.deepEqual(p.anchors, []);
+  }
+  assert.equal(nf.parseNofix('').boot, null);
+});
+
+test('a quoted ssid holding a newline and #anchor cannot forge an anchor', () => {
+  const forged = '02:00:00:00:00:01,"x\n#anchor,7,0,1,gnss\n",[ESS],1,2412,-50,1,2,7\n';
+  const p = nf.parseNofix(HEAD + forged);
+  assert.deepEqual(p.anchors, []);
+  assert.equal(p.rows.length, 1);
+  assert.equal(p.rows[0].ssid, 'x\n#anchor,7,0,1,gnss\n');
+  assert.equal(p.rows[0].first, 1);
+});
+
+test('anchor picks: gnss over rune', () => {
+  const a = [{ boot: 7, ms: 100, utc: 1, from: 'gnss' }, { boot: 7, ms: 900, utc: 9, from: 'rune' }];
+  assert.deepEqual(pick(a, 7), { ms: 100, utc: 1 });
+});
+
+test('anchor picks: the latest gnss, else the latest rune', () => {
+  const g = [{ boot: 7, ms: 100, utc: 1, from: 'gnss' }, { boot: 7, ms: 500, utc: 5, from: 'gnss' }];
+  assert.deepEqual(pick(g, 7), { ms: 500, utc: 5 });
+  const r = [{ boot: 7, ms: 900, utc: 9, from: 'rune' }, { boot: 7, ms: 100, utc: 1, from: 'rune' }];
+  assert.deepEqual(pick(r, 7), { ms: 900, utc: 9 });
+});
+
+test('anchor picks: hint only on a matching boot, and only without a file anchor', () => {
+  const hint = { boot: 7, ms: 50, utc: 2 };
+  assert.deepEqual(pick([], 7, hint), { ms: 50, utc: 2 });
+  assert.equal(nf.pickAnchor([], 8, hint), null);
+  assert.deepEqual(pick([{ boot: 7, ms: 100, utc: 1, from: 'rune' }], 7, hint), { ms: 100, utc: 1 });
+});
+
+test('anchor of another boot is ignored', () => {
+  assert.equal(nf.pickAnchor([{ boot: 6, ms: 100, utc: 1, from: 'gnss' }], 7), null);
+  assert.deepEqual(pick([{ boot: 6, ms: 100, utc: 1, from: 'gnss' }, { boot: 7, ms: 3, utc: 4, from: 'rune' }], 7),
+    { ms: 3, utc: 4 });
+});
+
+const rowsOf = (...lines) => nf.parseNofix(HEAD + lines.join('')).rows;
+function pick(anchors, boot, hint) {
+  const a = nf.pickAnchor(anchors, boot, hint);
+  return a && { ms: a.ms, utc: a.utc };
+}
+
+test('a row places at anchor utc + (mid - anchor ms)', () => {
+  const [r] = rowsOf(ROW_PLAIN);                       // mid 1500
+  const anchor = { boot: 7, ms: 1000, utc: UTC };
+  const out = nf.place([r], anchor, [{ at: T0 + 500, lat: 1, lon: 2 }]);
+  assert.deepEqual(out.placed, [{ row: r, at: T0 + 500, lat: 1, lon: 2 }]);
+  assert.deepEqual(out.unplaced, []);
+});
+
+test('row before the anchor places earlier', () => {
+  const [r] = rowsOf(ROW_PLAIN);                       // mid 1500
+  const anchor = { boot: 7, ms: 5000, utc: UTC };
+  const pts = [{ at: T0 - 3500, lat: 3, lon: 4 }, { at: T0, lat: 5, lon: 6 }];
+  const out = nf.place([r], anchor, pts);
+  assert.equal(out.placed.length, 1);
+  assert.equal(out.placed[0].at, T0 - 3500);
+  assert.equal(out.placed[0].lat, 3);
+});
+
+test('4000 ms away is placed, 4001 ms is not (no track)', () => {
+  const [r] = rowsOf(ROW_PLAIN);                       // at = T0 + 500
+  const anchor = { boot: 7, ms: 1000, utc: UTC };
+  assert.equal(nf.place([r], anchor, [{ at: T0 + 4500, lat: 1, lon: 1 }]).placed.length, 1);
+  assert.equal(nf.place([r], anchor, [{ at: T0 - 3500, lat: 1, lon: 1 }]).placed.length, 1);
+  const out = nf.place([r], anchor, [{ at: T0 + 4501, lat: 1, lon: 1 }, { at: T0 - 3501, lat: 1, lon: 1 }]);
+  assert.deepEqual(out.placed, []);
+  assert.deepEqual(out.unplaced, [{ row: r, reason: 'no track' }]);
+});
+
+test('an equal distance ties to the earlier point', () => {
+  const [r] = rowsOf(ROW_PLAIN);                       // at = T0 + 500
+  const anchor = { boot: 7, ms: 1000, utc: UTC };
+  const pts = [{ at: T0 + 1500, lat: 9, lon: 9 }, { at: T0 - 500, lat: 8, lon: 8 }];   // unsorted on purpose
+  assert.equal(nf.place([r], anchor, pts).placed[0].lat, 8);
+});
+
+test('a gpx point wins when nearer than the track', () => {
+  const [r] = rowsOf(ROW_PLAIN);                       // at = T0 + 500
+  const anchor = { boot: 7, ms: 1000, utc: UTC };
+  const track = nf.parseTrackCsv('time_utc,lat,lon,from\n2026-01-01 00:00:02,51.000000,-1.000000,"gps,usb"\n');
+  assert.deepEqual(track, [{ at: T0 + 2000, lat: 51, lon: -1 }]);
+  const gpx = nf.parseGpx('<?xml version="1.0"?><gpx><trk><trkseg>\n'
+    + '<trkpt lat="52.500000" lon="-2.250000"><time>2026-01-01T00:00:01Z</time></trkpt>\n'
+    + '<trkpt lat="53.000000" lon="-3.000000"/>\n'
+    + '</trkseg></trk></gpx>\n');
+  assert.deepEqual(gpx, [{ at: T0 + 1000, lat: 52.5, lon: -2.25 }]);
+  const out = nf.place([r], anchor, [...track, ...gpx]);
+  assert.equal(out.placed[0].lat, 52.5);
+  assert.equal(out.placed[0].lon, -2.25);
+});
+
+test('no anchor: every row is unplaced with "no anchor"', () => {
+  const rows = rowsOf(ROW_PLAIN, ROW_EMPTY);
+  const out = nf.place(rows, null, [{ at: T0, lat: 1, lon: 1 }]);
+  assert.deepEqual(out.placed, []);
+  assert.deepEqual(out.unplaced.map((u) => u.reason), ['no anchor', 'no anchor']);
+});
+
+test('a malformed row is kept as unplaced (no anchor), never dropped', () => {
+  const bad = '02:00:00:00:00:01,"X",[ESS],1,2412\n';
+  const p = nf.parseNofix(HEAD + `#anchor,7,1000,${UTC},gnss\n` + bad + ROW_PLAIN);
+  assert.equal(p.rows.length, 2);
+  assert.equal(p.rows[0].raw, bad.slice(0, -1));
+  const out = nf.place(p.rows, nf.pickAnchor(p.anchors, p.boot), [{ at: T0 + 500, lat: 1, lon: 1 }]);
+  assert.equal(out.placed.length, 1);
+  assert.deepEqual(out.unplaced, [{ row: p.rows[0], reason: 'no anchor' }]);
+});
+
+test('a row of another boot than the anchor is not placed', () => {
+  const [r] = rowsOf('02:00:00:00:00:01,"X",[ESS],1,2412,-50,1000,2000,6\n');
+  const out = nf.place([r], { boot: 7, ms: 1000, utc: UTC }, [{ at: T0 + 500, lat: 1, lon: 1 }]);
+  assert.deepEqual(out.unplaced, [{ row: r, reason: 'no anchor' }]);
+});
+
+test('ssid with comma and quote round-trips into wigleRow', () => {
+  const [r] = rowsOf(ROW_QUOTED);
+  assert.equal(nf.wigleRow(r, T0 + 61000, 51.5, -0.1234567),
+    '02:00:00:00:00:01,"a,""b""",[ESS],2026-01-01 00:01:01,1,2412,-50,51.500000,-0.123457,0,30,,,WIFI\n');
+  const [e] = rowsOf(ROW_EMPTY);
+  assert.match(nf.wigleRow(e, T0, 0, 0), /^02:00:00:00:00:01,"",\[ESS\],/);
+});
+
+test('WIGLE_HEADER is the handheld wifi.csv header', () => {
+  assert.equal(nf.WIGLE_HEADER,
+    'WigleWifi-1.6,appRelease=umbravox,model=NM-CYD-C5,release=1,device=esp32c5,display=,board=,brand=UMBRAVOX\n'
+    + 'MAC,SSID,AuthMode,FirstSeen,Channel,Frequency,RSSI,CurrentLatitude,CurrentLongitude,AltitudeMeters,AccuracyMeters,RCOIs,MfgrId,Type\n');
+});
