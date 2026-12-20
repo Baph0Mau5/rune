@@ -268,4 +268,4 @@ function setup({ ipcMain, allowed, documents: docs, userData: ud }) {
   h('profile-art-open', () => { const d = rune('board-art'); fs.mkdirSync(d, { recursive: true }); return require('electron').shell.openPath(d); });
 }
 
-module.exports = { setup, stats };
+module.exports = { setup, stats, trackCsv };
