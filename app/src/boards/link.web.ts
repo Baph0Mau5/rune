@@ -6,7 +6,7 @@ import { Fix, beginDrive, endDrive, getDrive, logRow, wigleAuth } from './drivel
 import { flipperBoards, idFromBle, noteFlipperBoard } from './bridge';
 import { addSubGhzFind, dropSubGhzSource, setSubGhzStatus } from '../subghz/store';
 import { dropFlipperLogs, onFlipperLogLine } from '../subghz/pull';
-import { dropCoreFiles, noteFilesUnsupported, onUmbravoxFileLine } from '../umbravox/pull';
+import { dropCoreFiles, noteFilesUnsupported, noteTimeSent, onTimeReply, onUmbravoxFileLine } from '../umbravox/pull';
 import { parseCluster } from '../umbravox/pullcore';
 import { noteAp } from '../drive/feed';
 import { dropLoraBoard, getBoardLora, onBoardLoraLine } from '../lora/boards';
@@ -354,6 +354,9 @@ function onLine(address: string, raw: string) {
   // SD-card logs from an UMBRAVOX handheld (umbravox/pull.ts), and its answer when its firmware cannot send them.
   if (typeof j.t === 'string' && /^v(file|files|chunk|done)$/.test(j.t) && onUmbravoxFileLine(address, j)) { patch(address, p); return; }
   if (j.t === 'err' && j.why === 'unsupported' && /^file/.test(String(j.cmd ?? ''))) { noteFilesUnsupported(address); patch(address, p); return; }
+  // Its clock anchor (answer to "time"), and the quiet "unsupported" from older firmware.
+  if (j.t === 'time') { onTimeReply(address, j); patch(address, p); return; }
+  if (j.t === 'err' && j.cmd === 'time') { patch(address, p); return; }
   // LoRa (boards with an SX1262): nodes and radio settings, kept in lora/boards.ts.
   if ((j.t === 'lora' || j.t === 'lorastat' || j.t === 'loranode') && onBoardLoraLine(address, b.name, j)) { patch(address, p); return; }
   switch (j.t) {
@@ -361,6 +364,7 @@ function onLine(address: string, raw: string) {
       p.info = j; if (b.kind === 'flipper' && j.id) noteFlipperBoard(address, String(j.id));
       // An UMBRAVOX core in its Rune mode speaks Sigil and says so in fw ("umbravox/2.0.0"): it keeps its own name.
       const brand = String(j.fw ?? '').startsWith('umbravox/') ? 'UMBRAVOX' : 'Sigil';
+      if (brand === 'UMBRAVOX') { const utc = Math.floor(Date.now() / 1000); noteTimeSent(address, utc); sendTo(address, `time ${utc}`).catch(() => {}); }
       p.name = b.kind === 'dragon' ? `Dragon Detector ${j.id}` : b.kind === 'flipper' ? `${brand}-${j.id} via Flipper` : b.kind === 'usb' ? `${brand}-${j.id} via USB` : `${brand}-${j.id}`;
       break;
     }

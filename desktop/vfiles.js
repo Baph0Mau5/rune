@@ -4,7 +4,7 @@
 const fs = require('fs');
 const path = require('path');
 
-const FOLDERS = ['sessions', 'captures'];
+const FOLDERS = ['sessions', 'captures', 'nofix'];
 const clean = (s) => String(s).replace(/[^A-Za-z0-9._-]/g, '_').replace(/^\.+/, '');
 // The core's folder: its id, letters and digits only (no dots, so it can never be "..").
 const coreDir = (core) => String(core).replace(/[^A-Za-z0-9_-]/g, '_').replace(/^_+$/, '') || 'umbravox';

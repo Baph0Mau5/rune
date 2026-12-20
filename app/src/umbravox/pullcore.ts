@@ -7,8 +7,8 @@ export type Coord = { id: string; nodes: number; rx: number; lastAt: number };
 export type TreeNode = { id: string; rx: number; lastAt: number; via?: string };
 
 const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : 0);
-// Only the two folders the handheld offers, and never a way out of them.
-const okName = (n: string) => /^(sessions|captures)\/[^/]+$/.test(n) && !n.includes('..');
+// Only the folders the handheld offers, and never a way out of them.
+const okName = (n: string) => /^(sessions|captures|nofix)\/[^/]+$/.test(n) && !n.includes('..');
 
 /** One {"t":"vfile"} line into the list: one entry per name, newest (highest) name first. */
 export function addFile(list: VFile[], j: { n?: unknown; b?: unknown }): VFile[] {
@@ -71,4 +71,11 @@ export function parseCluster(j: any, now: number): { nodes: Record<string, TreeN
     coords[x.id] = { id: x.id, nodes: num(x.nodes), rx: num(x.rx), lastAt: now - num(x.age) * 1000 };
   }
   return { nodes, coords };
+}
+
+/** A {"t":"time"} reply: the handheld's boot id and millis at the moment it took `sentUtc`. Numbers only. */
+export function parseTimeReply(j: any, sentUtc: number): { boot: number; ms: number; utc: number } | null {
+  const ok = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v) && v >= 0;
+  if (!j || !ok(j.boot) || !ok(j.ms)) return null;
+  return { boot: j.boot, ms: j.ms, utc: sentUtc };
 }

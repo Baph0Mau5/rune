@@ -39,3 +39,13 @@ test('save writes the bytes atomically and pulled lists them by name with their 
 test('pulled of a core never imported from is empty', async () => {
   assert.deepEqual(await vf.pulled(path.join(os.tmpdir(), 'vfiles-none-' + process.pid), '180E'), {});
 });
+
+test('nofix logs go under the core folder, in nofix/, and are listed as pulled', async () => {
+  assert.equal(vf.target(base, '180E', 'nofix/WD-1.csv'), path.join(base, '180E', 'nofix', 'WD-1.csv'));
+  assert.equal(vf.target(base, '180E', 'nofix/../x'), null);
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'vfiles-'));
+  try {
+    await vf.save(dir, '180E', 'nofix/WD-1.csv', Buffer.from('abc').toString('base64'));
+    assert.deepEqual(await vf.pulled(dir, '180E'), { 'nofix/WD-1.csv': 3 });
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});

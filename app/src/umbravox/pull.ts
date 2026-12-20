@@ -5,7 +5,7 @@
 // {"t":"vchunk","o","e","d":base64} lines and ends with {"t":"vdone"}. A gap asks again from where it is.
 // Mirrors subghz/pull.ts (the Flipper's logs); the byte work is in pullcore.ts.
 import { sendTo } from '../boards/link';
-import { addFile, joinBytes, takeChunk, toBase64, toImport, VFile } from './pullcore';
+import { addFile, joinBytes, parseTimeReply, takeChunk, toBase64, toImport, VFile } from './pullcore';
 
 export type VJob = { name: string; size: number; got: number; retries: number };
 export type CoreFiles = {
@@ -173,8 +173,20 @@ export function noteFilesUnsupported(address: string) {
   put(address, { listing: false, job: undefined, queue: [], unsupported: true });
 }
 
+// The clock anchor for Rune: the utc we sent with "time" and what the core answered (boot id, millis).
+const sentUtc = new Map<string, number>();
+const hints = new Map<string, { boot: number; ms: number; utc: number }>();
+export function noteTimeSent(address: string, utc: number) { sentUtc.set(address, utc); }
+export function onTimeReply(address: string, j: any) {
+  const h = parseTimeReply(j, sentUtc.get(address) ?? NaN);
+  if (h && Number.isFinite(h.utc)) hints.set(address, h);
+}
+export function timeHint(address: string) { return hints.get(address); }
+
 /** The link went away: drop the job (the list stays). */
 export function dropCoreFiles(address: string) {
+  sentUtc.delete(address);
+  hints.delete(address);
   if (!state[address]?.job) return;
   fail(address, 'The core disconnected during the import. Import again once it is back.');
 }

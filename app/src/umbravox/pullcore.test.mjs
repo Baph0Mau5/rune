@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { addFile, toImport, takeChunk, joinBytes, toBase64, parseCluster } from './pullcore.ts';
+import { addFile, toImport, takeChunk, joinBytes, toBase64, parseCluster, parseTimeReply } from './pullcore.ts';
 
 const b64 = (s) => Buffer.from(s, 'utf8').toString('base64');
 
@@ -59,4 +59,16 @@ test('parseCluster from firmware without coordinators gives an empty coordinator
   const c = parseCluster({ t: 'cluster', role: 'core', list: [{ id: 'A1B2', rx: 3, age: 2 }] }, 0);
   assert.deepEqual(c.coords, {});
   assert.equal(Object.keys(c.nodes).length, 1);
+});
+
+test('addFile accepts nofix/ files and refuses a way out of it', () => {
+  assert.deepEqual(addFile([], { n: 'nofix/WD-1.csv', b: 4 }).map((f) => f.name), ['nofix/WD-1.csv']);
+  assert.deepEqual(addFile([], { n: 'nofix/../x', b: 4 }), []);
+});
+
+test('parseTimeReply takes numbers only', () => {
+  assert.deepEqual(parseTimeReply({ t: 'time', boot: 3, ms: 1200 }, 1700000000), { boot: 3, ms: 1200, utc: 1700000000 });
+  assert.equal(parseTimeReply({ t: 'time', ms: 1200 }, 1), null);
+  assert.equal(parseTimeReply({ t: 'time', boot: 3, ms: '1200' }, 1), null);
+  assert.equal(parseTimeReply({ t: 'time', boot: -1, ms: 5 }, 1), null);
 });
