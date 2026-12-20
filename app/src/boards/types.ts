@@ -58,7 +58,8 @@ export type BiscuitNodeCfg = { role: 'off' | 'manager' | 'node'; enabled: boolea
 export type RuneLinkDongle = { port: string; board: string; ver: string; chip: string; mac: string; max: number; used: number; up?: number; rst?: string;
   /** T-Dongle bundle: can switch to sigil-sense. */
   bundle?: boolean;
-  boards?: { address: string; state: string }[] };
+  /** pinned: assigned to this dongle by hand (else Auto). */
+  boards?: { address: string; state: string; kind?: string | null; pinned?: boolean }[] };
 export type LinkState = {
   supported: boolean; scanning: boolean; found: FoundBoard[]; boards: Record<string, BoardLive>;
   passkeyFor: string | null; error?: string;
@@ -68,7 +69,9 @@ export type LinkState = {
   passkeyNumber?: number | null;
   /** A Rune Link dongle holding the board links (desktop/runelink.js), or null/absent. */
   runeLink?: { board: string; ver: string; chip: string; mac: string; max: number; port?: string; ports?: string[];
-    links?: RuneLinkDongle[] } | null;
+    links?: RuneLinkDongle[];
+    /** Boards assigned by hand to a Rune Link that is not plugged in (mac: that dongle's). */
+    waitingFor?: { address: string; mac: string }[] } | null;
   /** Over-the-air updates by board address. */
   ota?: Record<string, OtaJob>;
   /** This computer's own GPS through gpsd (desktop/gpsd.js), e.g. the uConsole's AIO v2 receiver. */

@@ -86,7 +86,12 @@ Agent.configureMembers({ methods: {
 const addrOf = (p) => String(p).split('/dev_')[1]?.split('/')[0]?.replace(/_/g, ':') ?? '';
 const devPath = (a) => `${adapterPath}/dev_${a.replace(/:/g, '_')}`;
 
+// Windows: no BlueZ. Boards link through a Rune Link dongle (runelink.js) or plug in by USB (serial.js);
+// Windows' own Bluetooth is not used yet.
+const WIN = process.platform === 'win32';
+const WIN_NO_BT = 'On Windows, boards connect through a Rune Link USB dongle, or plugged in by USB. Plug in a Rune Link to pair and connect Bluetooth boards.';
 async function init() {
+  if (WIN) throw new Error(WIN_NO_BT);
   if (bus) return;
   bus = dbus.systemBus();
   const root = await bus.getProxyObject('org.bluez', '/');
@@ -428,6 +433,8 @@ async function handToLink() {
   runelink.auto();
 }
 async function takeBackFromLink() {
+  // Windows: nothing to take them back to. They wait for a Rune Link.
+  if (WIN) { for (const a of wanted()) send({ type: 'state', address: a, state: 'waiting', error: 'Rune Link unplugged: plug it in again to reconnect this board.' }); return; }
   await init().catch(() => {});
   for (const a of wanted()) connect(a);
 }
@@ -458,7 +465,7 @@ function setup({ ipcMain, allowed, sendToPage, userData, serial }) {
   const USB = /^usb:usb-[A-Za-z0-9_:.-]{1,120}$/;
   const isUsb = (a) => !!serial && USB.test(String(a));
   ipcMain.handle('ble-scan', guard((on) => (viaLink() ? runelink.scan(!!on) : scan(!!on))));
-  ipcMain.handle('ble-list', guard(async () => { if (viaLink()) return runelink.listBoards(); await init(); return listBoards(); }));
+  ipcMain.handle('ble-list', guard(async () => { if (viaLink()) return runelink.listBoards(); if (WIN) return []; await init(); return listBoards(); }));
   ipcMain.handle('ble-connect', guard((a) => {
     if (isUsb(a)) return serial.connect(a);
     if (viaLink()) { remember(addr(a), true); return runelink.connect(addr(a)); }
@@ -488,6 +495,8 @@ function setup({ ipcMain, allowed, sendToPage, userData, serial }) {
   }));
   ipcMain.handle('runelink-info', guard(() => runelink.info()));
   // T-Dongle bundle: turn a Rune Link into a sigil-sense node; its USB port is probed again after.
+  ipcMain.handle('runelink-assign', guard((address, mac) => runelink.assign(addr(address), mac ? String(mac) : null)));
+  ipcMain.handle('runelink-balance', guard(() => runelink.balance()));
   ipcMain.handle('runelink-mode', guard((port, to) => { runelink.setMode(String(port), String(to)); if (serial) serial.reprobe(String(port)); }));
   ipcMain.handle('ble-passkey', guard((code) => {
     if (runelink.passkey(code)) return;
@@ -501,6 +510,7 @@ function setup({ ipcMain, allowed, sendToPage, userData, serial }) {
   ipcMain.handle('ble-auto', guard(async () => {
     if (serial) serial.start();   // the page is up: start watching USB ports (and re-announce open ones)
     if (viaLink()) { send({ type: 'runelink', link: runelink.info() }); return runelink.auto(); }
+    if (WIN) return wanted();   // they connect when a Rune Link is plugged in (handToLink)
     await init();
     const w = wanted();
     for (const a of w) connect(a);

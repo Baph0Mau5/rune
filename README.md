@@ -45,7 +45,7 @@
 
 Sigil boards · Rune Link · Flippers · RTL-SDRs · LoRa · ADS-B &nbsp;—&nbsp; Linux desktop, uConsole and Steam Deck
 
-[Install](#install) · [What it does](#what-it-does) · [Steam Deck](#steam-deck) · [uConsole](#on-the-uconsole) · [Building](#building) · [Releasing](#releasing)
+[Install](#install) · [What it does](#what-it-does) · [Windows](#windows) · [Steam Deck](#steam-deck) · [uConsole](#on-the-uconsole) · [Building](#building) · [Releasing](#releasing)
 
 </div>
 
@@ -192,6 +192,8 @@ Rather click things? Grab the file for your system from the
 | uConsole (anything else) | [Rune-uconsole-arm64.AppImage](https://github.com/Baph0Mau5/rune/releases/latest/download/Rune-uconsole-arm64.AppImage) | `chmod +x Rune-uconsole-arm64.AppImage && ./Rune-uconsole-arm64.AppImage` |
 | Steam Deck (SteamOS) | [Rune-SteamDeck.zip](https://github.com/Baph0Mau5/rune/releases/latest/download/Rune-SteamDeck.zip) | unzip, double-click Install Rune (see [Steam Deck](#steam-deck)) |
 | Any other x86_64 Linux | [Rune-linux-x86_64.AppImage](https://github.com/Baph0Mau5/rune/releases/latest/download/Rune-linux-x86_64.AppImage) | `chmod +x Rune-linux-x86_64.AppImage && ./Rune-linux-x86_64.AppImage` |
+| Windows 10/11 (x64) | [Rune-windows-x64-setup.exe](https://github.com/Baph0Mau5/rune/releases/latest/download/Rune-windows-x64-setup.exe) | double-click it (see [Windows](#windows)) |
+| Windows, no install | [Rune-windows-x64-portable.exe](https://github.com/Baph0Mau5/rune/releases/latest/download/Rune-windows-x64-portable.exe) | double-click it, from a USB stick if you like |
 
 The Ubuntu, Kali and Parrot downloads are the same package wearing three hats. Every release also
 has `SHA256SUMS.txt`, so you can check what you got: `sha256sum -c --ignore-missing SHA256SUMS.txt`.
@@ -199,6 +201,25 @@ has `SHA256SUMS.txt`, so you can check what you got: `sha256sum -c --ignore-miss
 The packages put Rune in the app menu and on the `rune` command, and add a udev rule so ESP32
 boards and Rune Link dongles open over USB serial without root or a group change. An AppImage
 can't add that rule by itself; `install.sh --appimage` sets one up with it.
+
+## Windows
+
+Yes, really. Download **Rune-windows-x64-setup.exe** (or the portable one, which installs nothing)
+and double-click it. Windows will show a blue "Windows protected your PC" box, because Rune isn't
+signed with a certificate that costs more than your SDR. Click **More info > Run anyway**.
+
+What works on Windows:
+
+- **Boards through a Rune Link.** Plug a Rune Link dongle into a USB port and it holds the Bluetooth
+  links to your Sigil boards, Biscuits and Flippers: scan, pair, connect, wardrive, all of it. Plug
+  in more than one and assign boards to each, same as on Linux.
+- **Boards on USB.** Sigil boards and T-Dongles plugged in by USB open by themselves (Espressif's
+  driver comes with Windows 10 and 11, nothing to install).
+- The map, streets, debriefs, uploads and API keys (kept encrypted by Windows for your account).
+
+What doesn't, yet: Windows' own Bluetooth for boards (use a Rune Link), and the radios on the
+computer itself (Wi-Fi capture, SDRs, ADS-B, gpsd). Those still want Linux. Updates on Windows mean
+downloading the new installer; Settings > Updates only installs by itself on Linux.
 
 ## Steam Deck
 

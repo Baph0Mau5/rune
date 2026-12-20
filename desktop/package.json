@@ -188,6 +188,15 @@
         "util-linux-libs",
         "libsecret"
       ]
+    },
+    "npmRebuild": false,
+    "nsis": {
+      "artifactName": "Rune-${version}-setup-${arch}.${ext}",
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true
+    },
+    "portable": {
+      "artifactName": "Rune-${version}-portable-${arch}.${ext}"
     }
   },
   "devDependencies": {
@@ -198,7 +207,8 @@
     "electron@45.3.1": true
   },
   "dependencies": {
-    "dbus-next": "^0.10.2"
+    "dbus-next": "^0.10.2",
+    "serialport": "^13.0.0"
   },
   "homepage": "https://github.com/Baph0Mau5/rune"
 }

@@ -50,8 +50,9 @@ const waiting = new Map(); // id -> { resolve, reject, timer, d }
 let passkeyFor = null;
 
 // runelink.json: address types (public/random) for boards seen through a dongle, needed to
-// reconnect them, and "home": the dongle (by its MAC) each board last linked through.
-function readPrefs() { try { const j = JSON.parse(fs.readFileSync(prefsFile, 'utf8')); return { types: j.types || {}, home: j.home || {} }; } catch { return { types: {}, home: {} }; } }
+// reconnect them, "home": the dongle (by its MAC) each board last linked through, and "pin": boards
+// assigned to one dongle by hand (Auto when absent).
+function readPrefs() { try { const j = JSON.parse(fs.readFileSync(prefsFile, 'utf8')); return { types: j.types || {}, home: j.home || {}, pin: j.pin || {} }; } catch { return { types: {}, home: {}, pin: {} }; } }
 function writePrefs(pr) { try { fs.mkdirSync(path.dirname(prefsFile), { recursive: true }); fs.writeFileSync(prefsFile, JSON.stringify(pr)); } catch { /* best effort */ } }
 const readTypes = () => readPrefs().types;
 function saveType(a, t) {
@@ -73,6 +74,9 @@ const outTo = (d, obj) => { const dg = dongles.get(d); if (dg) dg.port.write(JSO
 const outAll = (obj) => { for (const [d] of dongles) outTo(d, obj); };
 const used = (d) => [...links.values()].filter((l) => l.want && l.d === d).length;
 const maxOf = (dg) => (dg.hello && dg.hello.max) || 6;
+const tailOf = (mac) => String(mac || '').replace(/:/g, '').slice(-4).toUpperCase();
+const portOfMac = (mac) => { const r = ready().find(([, dg]) => dg.hello.mac === mac); return r ? r[0] : null; };
+const pinWait = new Set();   // boards waiting for the dongle they are assigned to
 const nameOfDongle = (d) => { const dg = dongles.get(d); return dg && dg.hello ? `${dg.hello.board || 'Rune Link'} ${String(dg.hello.mac || '').replace(/:/g, '').slice(-4)}` : 'Rune Link'; };
 // Which dongle a board should link through: its home dongle if that one is here and has room,
 // otherwise the one with the most free slots (null when every dongle is full).
@@ -370,7 +374,23 @@ function connect(address) {
     setTimeout(() => { if (!links.has(address) && remembered().includes(address)) connect(address); }, 1500);
     return;
   }
-  const d = pick(address);
+  // Assigned by hand: that dongle or nothing.
+  const pin = readPrefs().pin[address];
+  let d;
+  if (pin) {
+    d = portOfMac(pin);
+    if (!d) {
+      pinWait.add(address);
+      send({ type: 'state', address, state: 'waiting', via: 'rune-link', error: `Assigned to Rune Link ${tailOf(pin)}, which is not plugged in. Plug it in, or set this board to Auto.` });
+      infoSoon();
+      return;
+    }
+    if (used(d) >= maxOf(dongles.get(d))) {
+      send({ type: 'state', address, state: 'error', via: 'rune-link', error: `Rune Link ${tailOf(pin)} is full (${maxOf(dongles.get(d))} boards): assign this board to another Link, or set it to Auto.` });
+      return;
+    }
+  } else d = pick(address);
+  pinWait.delete(address);
   if (!d) {
     const n = ready().reduce((a, [, dg]) => a + maxOf(dg), 0);
     send({ type: 'state', address, state: 'error', via: 'rune-link', error: `Every Rune Link is full (${n} board${n === 1 ? '' : 's'}): plug in another Link or disconnect a board.` });
@@ -391,7 +411,9 @@ function disconnect(address, forget) {
   // Forget clears the bond on every dongle (each keeps its own); a plain disconnect goes to the holder.
   if (forget || !l) outAll({ c: 'disconnect', a: address, forget: !!forget });
   else outTo(l.d, { c: 'disconnect', a: address, forget: false });
-  if (forget) { const pr = readPrefs(); if (pr.home[address]) { delete pr.home[address]; writePrefs(pr); } }
+  if (forget) { const pr = readPrefs(); if (pr.home[address] || pr.pin[address]) { delete pr.home[address]; delete pr.pin[address]; writePrefs(pr); } }
+  // A plain disconnect stops waiting for an assigned Link too.
+  if (pinWait.delete(address)) infoSoon();
   if (!l) setState(address, 'off');
 }
 
@@ -473,10 +495,65 @@ const active = () => ready().length > 0;
 function info() {
   const r = ready();
   if (!r.length) return null;
+  const pins = readPrefs().pin;
   const list = r.map(([d, dg]) => ({ port: d, board: dg.hello.board, ver: dg.hello.ver, chip: dg.hello.chip, mac: dg.hello.mac, max: maxOf(dg), used: used(d), up: dg.hello.up, rst: dg.hello.rst, bundle: !!dg.hello.bundle,
-    boards: [...links.entries()].filter(([, l]) => l.want && l.d === d).map(([address, l]) => ({ address, state: l.state })) }));
-  return { ...list[0], board: list.map((x) => x.board).join(' + '), max: list.reduce((a, x) => a + x.max, 0), ports: list.map((x) => x.port), links: list };
+    boards: [...links.entries()].filter(([, l]) => l.want && l.d === d).map(([address, l]) => ({ address, state: l.state, kind: l.kind, pinned: !!pins[address] })) }));
+  // Boards assigned to a dongle that is not plugged in.
+  const waitingFor = [...pinWait].filter((a) => pins[a] && !portOfMac(pins[a])).map((address) => ({ address, mac: pins[address] }));
+  return { ...list[0], board: list.map((x) => x.board).join(' + '), max: list.reduce((a, x) => a + x.max, 0), ports: list.map((x) => x.port), links: list, waitingFor };
 }
+// ---------------------------------------------------------------- assigning boards to dongles
+// Keep in step with app/src/boards/linkdongle.ts.
+/** Move a held board to dongle port `to` (it reconnects through it; a Sigil board pairs again there). */
+function move(address, to) {
+  const l = links.get(address);
+  if (!l || l.d === to) return;
+  outTo(l.d, { c: 'disconnect', a: address, forget: false });
+  clearInterval(l.poll);
+  links.delete(address);
+  send({ type: 'state', address, state: 'connecting', via: 'rune-link', link: nameOfDongle(to) });
+  // Give the old dongle a moment to let go before the new one connects.
+  setTimeout(() => { if (!links.has(address) && remembered().includes(address)) connect(address); }, 1200);
+}
+
+/** Assign a board to the dongle with this MAC, or back to Auto (mac null). Moves it now if it is held elsewhere. */
+function assign(address, mac) {
+  const pr = readPrefs();
+  if (mac) pr.pin[address] = String(mac); else delete pr.pin[address];
+  if (prefsFile) writePrefs(pr);
+  const l = links.get(address);
+  const to = mac ? portOfMac(mac) : null;
+  if (l && l.want && to && l.d !== to) move(address, to);
+  else if (!l && remembered().includes(address)) connect(address);   // waiting, or now Auto: try again
+  infoSoon();
+}
+
+/** Spread the Auto boards evenly over the dongles (boards assigned by hand stay and count).
+ *  Biscuits and Flippers move first: a Sigil board moved to another dongle has to pair again. Returns how many moved. */
+function balance() {
+  const r = ready();
+  if (r.length < 2) return 0;
+  const pr = readPrefs();
+  const count = new Map(r.map(([d]) => [d, used(d)]));
+  const total = [...count.values()].reduce((a, b) => a + b, 0);
+  const share = (d) => Math.min(maxOf(dongles.get(d)), Math.ceil(total / r.length));
+  const cost = (l) => (l.kind === 'sigil' || !l.kind ? 1 : 0);
+  const movable = [...links.entries()].filter(([a, l]) => l.want && !pr.pin[a]).sort(([, x], [, y]) => cost(x) - cost(y));
+  let moved = 0;
+  for (const [a, l] of movable) {
+    if (count.get(l.d) <= share(l.d)) continue;
+    const to = ([...count.entries()].filter(([d]) => d !== l.d && count.get(d) < share(d)).sort((x, y) => x[1] - y[1])[0] || [])[0];
+    if (!to) continue;
+    count.set(l.d, count.get(l.d) - 1); count.set(to, count.get(to) + 1);
+    // Its new home, so Auto keeps it there after this.
+    const mac = dongles.get(to).hello.mac; if (mac) pr.home[a] = mac;
+    move(a, to); moved++;
+  }
+  if (moved && prefsFile) writePrefs(pr);
+  infoSoon();
+  return moved;
+}
+
 function linksList() { return [...links.entries()].map(([address, l]) => ({ address, state: l.state, kind: l.kind, via: 'rune-link', link: nameOfDongle(l.d) })); }
 
 function setup(o) {
@@ -510,4 +587,4 @@ function verAtLeast(v, want) {
   return true;
 }
 
-module.exports = { setPortalHook, sendTo, portalDongles, setup, attach, detach, onLine, active, info, scan, listBoards, connect, disconnect, write, passkey, auto, linksList, setMode, writeOta, isScanning: () => scanOn };
+module.exports = { setPortalHook, sendTo, portalDongles, setup, attach, detach, onLine, active, info, scan, listBoards, connect, disconnect, write, passkey, auto, linksList, setMode, writeOta, assign, balance, isScanning: () => scanOn };

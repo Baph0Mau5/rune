@@ -417,6 +417,18 @@ export const disconnectBoard = (a: string, forget = false) => call(async () => {
   await bridge()!.disconnect(a, forget);
   const { [a]: _gone, ...rest } = state.boards; set({ boards: rest });
 });
+/** Several Rune Links: link this board through the dongle with this MAC only, or back to Auto (null). */
+export const assignToLink = (a: string, mac: string | null) => call(async () => {
+  const b = bridge() as any;
+  if (!b?.runeLinkAssign) throw new Error('Assigning boards to a Rune Link needs the desktop app.');
+  await b.runeLinkAssign(a, mac);
+});
+/** Spread the Auto boards evenly over the plugged-in Rune Links. */
+export const balanceLinks = () => call(async () => {
+  const b = bridge() as any;
+  if (!b?.runeLinkBalance) throw new Error('Balancing needs the desktop app.');
+  await b.runeLinkBalance();
+});
 export const sendTo = (a: string, line: string) => call(() => bridge()!.send(a, line));
 /** Sub-GHz on a Flipper running the Sigil app: start, stop, or pick the band (0 = 433, 1 = 900, 2 = both). */
 export const subghzCommand = (a: string, cmd: 'start' | 'stop' | 'status' | `band ${0 | 1 | 2 | 3}`) => sendTo(a, cmd === 'status' ? 'subghz' : `subghz ${cmd}`);

@@ -1,6 +1,7 @@
 // API keys for upload services (main process): Settings > API Keys. Secrets live in the system
-// keyring (Secret Service: GNOME Keyring / KWallet, through secret-tool), never in a file and never
-// sent to the page: the page only learns whether a key is set and its last 4 characters. Uploaders
+// keyring (Secret Service: GNOME Keyring / KWallet, through secret-tool), never in a plain file and never
+// sent to the page (on Windows, which has no Secret Service: one file encrypted with Windows' own
+// per-user encryption, DPAPI, through Electron's safeStorage): the page only learns whether a key is set and its last 4 characters. Uploaders
 // in this process read them with get().
 //
 // Built-in services: WiGLE (API name + API token), WDGWars, WarDrift, DroneMapper (by Ekomsaviour;
@@ -32,12 +33,29 @@ function writeEndpoints(e) {
   fs.renameSync(endpointsFile() + '.tmp', endpointsFile());
 }
 
+// ---------- Windows: DPAPI-encrypted file ----------
+const WIN = process.platform === 'win32';
+const vaultFile = () => path.join(userData, 'keys.bin');
+function vaultRead() {
+  const { safeStorage } = require('electron');
+  try { return JSON.parse(safeStorage.decryptString(fs.readFileSync(vaultFile()))); } catch { return {}; }
+}
+function vaultWrite(v) {
+  const { safeStorage } = require('electron');
+  if (!safeStorage.isEncryptionAvailable()) throw new Error('Windows encryption is not available for this account.');
+  fs.mkdirSync(path.dirname(vaultFile()), { recursive: true });
+  fs.writeFileSync(vaultFile() + '.tmp', safeStorage.encryptString(JSON.stringify(v)));
+  fs.renameSync(vaultFile() + '.tmp', vaultFile());
+}
+
 // ---------- keyring ----------
 const attrs = (slot, field) => ['app', 'rune', 'slot', slot, 'field', field];
 function lookup(slot, field) {
+  if (WIN) return Promise.resolve(vaultRead()[`${slot}/${field}`] || null);
   return new Promise((resolve) => execFile('secret-tool', ['lookup', ...attrs(slot, field)], { timeout: 8000 }, (err, out) => resolve(err ? null : String(out).replace(/\n$/, '') || null)));
 }
 function store(slot, field, value, label) {
+  if (WIN) return new Promise((resolve) => { const v = vaultRead(); v[`${slot}/${field}`] = value; vaultWrite(v); resolve(); });
   return new Promise((resolve, reject) => {
     const p = spawn('secret-tool', ['store', `--label=Rune: ${label}`, ...attrs(slot, field)], { stdio: ['pipe', 'ignore', 'pipe'] });
     let err = '';
@@ -48,6 +66,7 @@ function store(slot, field, value, label) {
   });
 }
 function clear(slot, field) {
+  if (WIN) { const v = vaultRead(); if (`${slot}/${field}` in v) { delete v[`${slot}/${field}`]; vaultWrite(v); } return Promise.resolve(); }
   return new Promise((resolve) => execFile('secret-tool', ['clear', ...attrs(slot, field)], { timeout: 8000 }, () => resolve()));
 }
 /** A secret for an uploader: get('wdgwars', 'key'). */

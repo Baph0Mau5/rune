@@ -263,6 +263,8 @@ contextBridge.exposeInMainWorld('runeBle', {
   parked() { return ipcRenderer.invoke('ble-parked'); },
   links() { return ipcRenderer.invoke('ble-links'); },
   runeLink() { return ipcRenderer.invoke('runelink-info'); },
+  runeLinkAssign(address, mac) { return ipcRenderer.invoke('runelink-assign', String(address), mac ? String(mac) : null); },
+  runeLinkBalance() { return ipcRenderer.invoke('runelink-balance'); },
   runeLinkMode(port, to) { return ipcRenderer.invoke('runelink-mode', String(port), String(to)); },
   onEvent(cb) {
     const h = (_e, m) => cb(m);

@@ -8,7 +8,7 @@ export function subscribeLink(cb: (s: LinkState) => void) { cb(state); return ()
 export function startLink() {}
 const none = async (..._a: unknown[]) => {};
 export const scan = none, connectBoard = none, disconnectBoard = none, sendTo = none, startDrive = none, stopDrive = none, givePasskey = none, subghzCommand = none;
-export const confirmPairing = none;
+export const confirmPairing = none, assignToLink = none, balanceLinks = none;
 export const tapBiscuit = (_cb: (address: string, line: string) => void) => () => {};
 export const connected = (s: LinkState) => Object.values(s.boards).filter((b) => b.status === 'connected');
 export const LOCAL_GPS = 'local-gps';

@@ -1,4 +1,4 @@
-// USB serial link to Sigil boards on Linux (main process). Same text commands and "@SIGIL {json}"
+// USB serial link to Sigil boards on Linux and Windows (main process). Same text commands and "@SIGIL {json}"
 // status lines as the boards' Bluetooth control service, so the page treats them alike; boards on
 // USB show up as kind 'usb' with an address "usb:<by-id name>".
 //
@@ -20,6 +20,11 @@
 // probes and answers {"c":"hello"} in "@L {json}" lines. Such a port is handed to runelink.js
 // (board links through the dongle) and never shown as a board. Rune's scan/stop become wardrive start/stop
 // on builds that wardrive; other commands it does not have are not sent.
+//
+// Windows has no /dev/serial/by-id and no TTYs: there the ports come from the serialport library
+// (COM ports, listed with their USB ids) and get by-id style names, so everything above them, the
+// page included, works the same. Espressif USB-Serial-JTAG ports (303a:1001) get the name Linux
+// gives them, so they are opened by themselves on both.
 const fs = require('fs');
 const path = require('path');
 const { execFile } = require('child_process');
@@ -27,6 +32,10 @@ const tty = require('tty');
 const runelink = require('./runelink');
 
 const BY_ID = '/dev/serial/by-id';
+const WIN = process.platform === 'win32';
+let SerialPort = null;
+if (WIN) { try { ({ SerialPort } = require('serialport')); } catch (e) { console.warn(`[serial] serialport did not load: ${e.message}`); } }
+const comOf = new Map();   // Windows: by-id style name -> COM port, while plugged in
 const AUTO = /^usb-Espressif_USB_JTAG_serial_debug_unit_/;
 const CAPTURE = /^\{"t":"(wifi|ble|nmea)"/;
 const PROBE_MS = 3000;
@@ -37,7 +46,8 @@ const ports = new Map(); // address -> { dev, fd, stream, buf, state, stream_on,
 // A board that resets re-creates its tty (new inode), maybe faster than the 2 s poll sees it gone:
 // that counts as unplugged too, so a board flashed or reset out of its bootloader gets probed again.
 const ignored = new Map();
-const devIno = (name) => { try { return fs.statSync(path.join(BY_ID, name)).ino; } catch { return null; } };
+// (On Windows the COM port stands in for the inode: a reset board comes back on the same one.)
+const devIno = (name) => { if (WIN) return comOf.get(name) ?? null; try { return fs.statSync(path.join(BY_ID, name)).ino; } catch { return null; } };
 const ignore = (name) => ignored.set(name, devIno(name));
 let timer = null;
 
@@ -59,12 +69,24 @@ async function open(name) {
   ports.set(address, p);
   setState(address, 'connecting');
   try {
+    if (WIN) {
+      const com = comOf.get(name);
+      if (!SerialPort || !com) throw new Error(SerialPort ? 'not plugged in' : 'serial support did not load');
+      // hupcl off: closing leaves DTR alone, so the board does not reset (as -hupcl on Linux).
+      const sp = new SerialPort({ path: com, baudRate: 115200, autoOpen: false, hupcl: false });
+      await new Promise((res, rej) => sp.open((e) => (e ? rej(e) : res())));
+      p.sp = sp;
+      sp.on('data', (chunk) => onData(address, p, chunk));
+      sp.on('error', () => close(address, 'lost'));
+      sp.on('close', () => { if (!p.closing) close(address, 'lost'); });
+    } else {
     await stty(dev);
     p.fd = await new Promise((res, rej) => fs.open(dev, fs.constants.O_RDWR | fs.constants.O_NOCTTY | fs.constants.O_NONBLOCK, (e, fd) => (e ? rej(e) : res(fd))));
     // A serial port is a TTY: libuv reads it on the event loop (no thread held per port).
     p.stream = new tty.ReadStream(p.fd);
     p.stream.on('data', (chunk) => onData(address, p, chunk));
     p.stream.on('error', () => close(address, 'lost'));
+    }
     write(address, 'info').catch(() => {});
     rawWrite(p, '{"c":"hello"}').catch(() => {});   // a Rune Link answers this; boards ignore it
     // No Sigil answer yet: ask the way Dragon Detector names itself (harmless elsewhere).
@@ -115,7 +137,7 @@ function onData(address, p, chunk) {
 // asks info/gps/batt/sd/cluster at once) can fill the TTY buffer for a moment (EAGAIN). Retry those.
 function write(address, line) {
   const p = ports.get(address);
-  if (!p || p.fd == null) return Promise.reject(new Error('Board not connected over USB.'));
+  if (!p || (p.fd == null && !p.sp)) return Promise.reject(new Error('Board not connected over USB.'));
   let s = String(line).slice(0, 500);
   if (s === 'mode link') reprobe(address);          // it restarts as a Rune Link (T-Dongle bundle)
   if (s === 'stream on') p.stream_on = true;
@@ -130,6 +152,11 @@ function write(address, line) {
 function rawWrite(p, s) {
   const data = Buffer.from(s + '\n', 'utf8');
   const job = () => new Promise((res, rej) => {
+    if (p.sp) {
+      if (p.closing) return rej(new Error('Board not connected over USB.'));
+      p.sp.write(data, (e) => (e ? rej(e) : p.sp.drain((e2) => (e2 ? rej(e2) : res()))));
+      return;
+    }
     let tries = 0, off = 0;
     const go = () => {
       if (p.closing || p.fd == null) return rej(new Error('Board not connected over USB.'));
@@ -157,6 +184,7 @@ function close(address, state = 'off', quiet = false) {
   // (Leaving it open kept the port held, and could take bytes meant for another program.)
   try { if (p.stream) p.stream.destroy(); } catch { /* gone */ }
   if (p.fd != null) { try { fs.closeSync(p.fd); } catch { /* already closed */ } p.fd = null; }
+  if (p.sp) { try { if (p.sp.isOpen) p.sp.close(() => {}); } catch { /* gone */ } p.sp = null; }
   if (p.kind === 'link') { runelink.detach(address); return; }
   if (!quiet || p.heard) setState(address, state);
 }
@@ -281,10 +309,31 @@ function dragonCommand(p, s) {
   return '';   // Sigil-only commands: never pass them through to a board with its own protocol
 }
 
-// Hotplug: look at /dev/serial/by-id every 2 s.
-function poll() {
+// Windows: the COM ports with their USB ids, under by-id style names.
+const clean = (x) => String(x || '').replace(/[^A-Za-z0-9_:.-]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 60);
+function winName(x) {
+  const vid = String(x.vendorId || '').toLowerCase(), pid = String(x.productId || '').toLowerCase();
+  const serial = clean(x.serialNumber) || clean(x.path);
+  if (vid === '303a' && pid === '1001') return `usb-Espressif_USB_JTAG_serial_debug_unit_${serial}-if00`;
+  return `usb-${clean(x.manufacturer) || 'USB'}_${vid || 'x'}_${pid || 'x'}_${serial}-if00`;
+}
+let listing = false;
+async function winNames() {
+  if (!SerialPort || listing) return null;   // null: no answer this time, change nothing
+  listing = true;
+  try {
+    const list = await SerialPort.list();
+    comOf.clear();
+    for (const x of list) if (x.vendorId) comOf.set(winName(x), x.path);   // USB ports only
+    return [...comOf.keys()];
+  } catch { return null; } finally { listing = false; }
+}
+
+// Hotplug: look at /dev/serial/by-id (Windows: the COM ports) every 2 s.
+async function poll() {
   let names = [];
-  try { names = fs.readdirSync(BY_ID); } catch { names = []; }
+  if (WIN) { names = await winNames(); if (!names) return; }
+  else { try { names = fs.readdirSync(BY_ID); } catch { names = []; } }
   const present = new Set(names);
   for (const [address, p] of ports) if (!present.has(p.name)) close(address, 'off');   // unplugged
   for (const [n, ino] of [...ignored]) if (!present.has(n) || devIno(n) !== ino) ignored.delete(n);
@@ -292,8 +341,8 @@ function poll() {
 }
 
 function start() {
-  if (!timer) { timer = setInterval(poll, 2000); }
-  poll();
+  if (!timer) { timer = setInterval(() => { poll().catch(() => {}); }, 2000); }
+  poll().catch(() => {});
   // The page may have (re)loaded: tell it about boards already open.
   for (const [address, p] of ports) if (p.heard && p.kind !== 'link') { setState(address, 'connected'); write(address, 'info').catch(() => {}); }
 }

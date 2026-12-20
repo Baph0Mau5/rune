@@ -5,7 +5,7 @@ import React, { useState } from 'react';
 import { Text, View } from 'react-native';
 import { Body, Heading, HudButton, Panel, Rule, Tag } from '../hudkit';
 import { useTheme } from '../ui';
-import { disconnectBoard, sendTo } from './link';
+import { assignToLink, balanceLinks, disconnectBoard, sendTo } from './link';
 import { capacityText, deviceName, prettyBoard } from './names';
 import type { BoardLive, RuneLinkDongle } from './types';
 import { useLink } from './views';
@@ -21,6 +21,8 @@ const CAN_RUN: { board: string; links: number; bundle: boolean }[] = [
 ];
 const BUNDLE_BOARDS = new Set(CAN_RUN.filter((d) => d.bundle).map((d) => d.board));
 
+// Windows has no board Bluetooth of its own in Rune (desktop/ble.js): boards need a Rune Link there.
+const WINDOWS = typeof navigator !== 'undefined' && /Windows/.test(navigator.userAgent || '');
 const tail = (m: string) => macTail(m.replace(/:/g, '').slice(-4));
 const STATE: Record<string, string> = { connected: 'connected', connecting: 'connecting', waiting: 'not in range', pairing: 'pairing', error: 'error', off: 'off' };
 
@@ -30,8 +32,23 @@ function useArm(): [string | null, (k: string, run: () => void) => void] {
   return [null, (_k: string, run: () => void) => run()];
 }
 
-function DongleCard({ d, boards, armed, press, onError }: {
-  d: RuneLinkDongle; boards: Record<string, BoardLive>; armed: string | null; press: (k: string, run: () => void) => void; onError: (e: string) => void;
+/** Which Rune Link a board uses: Auto, or one dongle picked by hand (it then waits for that one). */
+function AssignRow({ address, pinnedTo, all }: { address: string; pinnedTo: string | null; all: RuneLinkDongle[] }) {
+  if (all.length < 2 && !pinnedTo) return null;
+  return (
+    <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, alignItems: 'center', paddingLeft: 14 }}>
+      <Body mute small>Link through</Body>
+      <HudButton label="Auto" primary={!pinnedTo} onPress={() => { if (pinnedTo) assignToLink(address, null); }} />
+      {all.map((x) => (
+        <HudButton key={x.mac} label={tail(x.mac)} primary={pinnedTo === x.mac} disabled={pinnedTo !== x.mac && x.used >= x.max}
+          onPress={() => { if (pinnedTo !== x.mac) assignToLink(address, x.mac); }} />
+      ))}
+    </View>
+  );
+}
+
+function DongleCard({ d, all, boards, armed, press, onError }: {
+  d: RuneLinkDongle; all: RuneLinkDongle[]; boards: Record<string, BoardLive>; armed: string | null; press: (k: string, run: () => void) => void; onError: (e: string) => void;
 }) {
   const t = useTheme();
   const held = d.boards ?? [];
@@ -53,12 +70,16 @@ function DongleCard({ d, boards, armed, press, onError }: {
         const b = boards[x.address];
         const dev = b ? deviceName(b) : '';
         return (
-          <View key={x.address} style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-            <Body small style={{ flex: 1 }}>{`› ${b?.name ?? mac(x.address)}${dev ? `  ${dev}` : ''} · ${STATE[x.state] ?? x.state}`}</Body>
-            <HudButton label={armed === `dc:${x.address}` ? 'Press again' : 'Disconnect'} onPress={() => press(`dc:${x.address}`, () => disconnectBoard(x.address))} />
+          <View key={x.address} style={{ gap: 4 }}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+              <Body small style={{ flex: 1 }}>{`› ${b?.name ?? mac(x.address)}${dev ? `  ${dev}` : ''} · ${STATE[x.state] ?? x.state}`}</Body>
+              {x.pinned ? <Tag kind="violet">ASSIGNED</Tag> : null}
+              <HudButton label={armed === `dc:${x.address}` ? 'Press again' : 'Disconnect'} onPress={() => press(`dc:${x.address}`, () => disconnectBoard(x.address))} />
+            </View>
+            <AssignRow address={x.address} pinnedTo={x.pinned ? d.mac : null} all={all} />
           </View>
         );
-      }) : <Body mute small>No boards on this one yet. New boards go to the Rune Link with the most free links.</Body>}
+      }) : <Body mute small>No boards on this one yet. Auto boards go to the Rune Link with the most free links.</Body>}
       {d.bundle ? (
         <View style={{ gap: 4 }}>
           <HudButton label={armed === `node:${d.port}` ? 'Press again to switch' : 'Switch to sigil-sense node'} onPress={() => press(`node:${d.port}`, toNode)} />
@@ -86,8 +107,28 @@ export function RuneLinkView() {
 
       <Rule />
       <Text style={{ color: t.acc2 }}>YOUR RUNE LINKS</Text>
-      {dongles.length ? dongles.map((d) => <DongleCard key={d.port} d={d} boards={s.boards} armed={armed} press={press} onError={setErr} />)
-        : <Body mute small>None plugged in: boards link through this computer's Bluetooth.</Body>}
+      {dongles.length > 1 ? (
+        <View style={{ gap: 4 }}>
+          <Body mute small>Each board is on Auto (its last Rune Link, else the one with the most room) or assigned to one Link by hand. An assigned board waits for its Link when that one is unplugged.</Body>
+          <View style={{ flexDirection: 'row' }}>
+            <HudButton label="Balance Auto boards" onPress={() => balanceLinks()} />
+          </View>
+          <Body mute small>Spreads the Auto boards evenly over the Links, Biscuits and Flippers first: a Sigil board moved to another Link pairs again (restart it, then type its code within 2 minutes).</Body>
+        </View>
+      ) : null}
+      {dongles.length ? dongles.map((d) => <DongleCard key={d.port} d={d} all={dongles} boards={s.boards} armed={armed} press={press} onError={setErr} />)
+        : <Body mute small>{WINDOWS ? 'None plugged in. On Windows, Bluetooth boards connect through a Rune Link: plug one in.' : "None plugged in: boards link through this computer's Bluetooth."}</Body>}
+      {(s.runeLink?.waitingFor ?? []).length ? (
+        <View style={{ gap: 6, borderWidth: 1, borderColor: t.line, padding: 12 }}>
+          <Text style={{ color: t.acc2 }}>WAITING FOR THEIR RUNE LINK</Text>
+          {s.runeLink!.waitingFor!.map((w) => (
+            <View key={w.address} style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+              <Body small style={{ flex: 1 }}>{`› ${s.boards[w.address]?.name ?? mac(w.address)} · assigned to ${tail(w.mac)}, not plugged in`}</Body>
+              <HudButton label="Set to Auto" onPress={() => assignToLink(w.address, null)} />
+            </View>
+          ))}
+        </View>
+      ) : null}
 
       {nodes.length ? (
         <View style={{ gap: 8 }}>

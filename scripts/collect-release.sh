@@ -31,6 +31,11 @@ cp "$A64" "$OUT/Rune-linux-x86_64.AppImage"
 cp "$DARM" "$OUT/Rune-uconsole-arm64.deb"
 cp "$PARM" "$OUT/Rune-uconsole-arm64.pkg.tar.zst"
 cp "$AARM" "$OUT/Rune-uconsole-arm64.AppImage"
+# Windows (x64), when it was built: the installer and the portable exe.
+WSET=$(ls "$SRC"/*-setup-x64.exe 2>/dev/null | head -1 || true)
+WPORT=$(ls "$SRC"/*-portable-x64.exe 2>/dev/null | head -1 || true)
+[ -n "$WSET" ] && cp "$WSET" "$OUT/Rune-windows-x64-setup.exe"
+[ -n "$WPORT" ] && cp "$WPORT" "$OUT/Rune-windows-x64-portable.exe"
 chmod +x "$OUT"/*.AppImage
 cp setup/install.sh setup/install-adsb.sh setup/linux/70-rune-serial.rules setup/steamdeck/install-steamdeck.sh "$OUT/"
 (cd "$OUT" && sha256sum Rune-* install.sh install-adsb.sh install-steamdeck.sh 70-rune-serial.rules > SHA256SUMS.txt)
