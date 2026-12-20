@@ -6,7 +6,7 @@ import { Fix, beginDrive, endDrive, getDrive, logRow, wigleAuth } from './drivel
 import { flipperBoards, idFromBle, noteFlipperBoard } from './bridge';
 import { addSubGhzFind, dropSubGhzSource, setSubGhzStatus } from '../subghz/store';
 import { dropFlipperLogs, onFlipperLogLine } from '../subghz/pull';
-import { dropCoreFiles, noteFilesUnsupported, noteTimeSent, onTimeReply, onUmbravoxFileLine } from '../umbravox/pull';
+import { claimTimeSend, dropCoreFiles, noteFilesUnsupported, noteTimeSent, onTimeReply, onUmbravoxFileLine } from '../umbravox/pull';
 import { parseCluster } from '../umbravox/pullcore';
 import { noteAp } from '../drive/feed';
 import { dropLoraBoard, getBoardLora, onBoardLoraLine } from '../lora/boards';
@@ -364,7 +364,7 @@ function onLine(address: string, raw: string) {
       p.info = j; if (b.kind === 'flipper' && j.id) noteFlipperBoard(address, String(j.id));
       // An UMBRAVOX core in its Rune mode speaks Sigil and says so in fw ("umbravox/2.0.0"): it keeps its own name.
       const brand = String(j.fw ?? '').startsWith('umbravox/') ? 'UMBRAVOX' : 'Sigil';
-      if (brand === 'UMBRAVOX') { const utc = Math.floor(Date.now() / 1000); noteTimeSent(address, utc); sendTo(address, `time ${utc}`).catch(() => {}); }
+      if (brand === 'UMBRAVOX' && claimTimeSend(address)) { const utc = Math.floor(Date.now() / 1000); noteTimeSent(address, utc); sendTo(address, `time ${utc}`).catch(() => {}); }
       p.name = b.kind === 'dragon' ? `Dragon Detector ${j.id}` : b.kind === 'flipper' ? `${brand}-${j.id} via Flipper` : b.kind === 'usb' ? `${brand}-${j.id} via USB` : `${brand}-${j.id}`;
       break;
     }

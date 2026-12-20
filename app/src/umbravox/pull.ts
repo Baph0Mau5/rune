@@ -20,11 +20,14 @@ export type CoreFiles = {
   unsupported?: boolean;
   /** Files saved in this import run. */
   saved: number;
+  /** Per nofix session (its stamp): scans without GPS put on Rune's tracks, and those that could not be. */
+  placed?: Record<string, { placed: number; unplaced: number }>;
 };
 
 type Desk = {
   umbravoxSave(core: string, name: string, b64: string): Promise<string>;
   umbravoxPulled(core: string): Promise<Record<string, number>>;
+  umbravoxPlace(core: string, hint?: { boot: number; ms: number; utc: number }): Promise<Record<string, { placed: number; unplaced: number }>>;
 };
 const desk = (): Desk | undefined => (typeof window !== 'undefined' ? (window as any).runeDesktop : undefined);
 
@@ -111,7 +114,17 @@ async function markPulled(address: string, thenImport: boolean) {
   let have: Record<string, number> = {};
   try { have = await d.umbravoxPulled(coreOf.get(address) ?? 'umbravox'); } catch { /* the list still works without it */ }
   put(address, { files: state[address].files.map((x) => ({ ...x, pulled: have[x.name] ?? null })) });
+  placeNofix(address);
   if (thenImport) for (const n of toImport(state[address].files, have)) pullCoreFile(address, n);
+}
+
+// Put the core's nofix scans on Rune's tracks (desktop/nofix.js) and keep the counts for the FILES panel.
+// Needs a nofix file to have been pulled; a failure only means no counts.
+function placeNofix(address: string) {
+  const d = desk();
+  if (!d || !d.umbravoxPlace) return;
+  const core = coreOf.get(address) ?? 'umbravox';
+  d.umbravoxPlace(core, timeHint(address)).then((placed) => { if (state[address]) put(address, { placed }); }, () => {});
 }
 
 /** A line from an UMBRAVOX core; true when it was one of these and needs nothing else. */
@@ -155,6 +168,7 @@ export function onUmbravoxFileLine(address: string, j: any): boolean {
           files: s.files.map((x) => (x.name === j0.name && !error ? { ...x, size: Math.max(x.size, j0.got), pulled: bytes.length } : x)),
         });
         next(address);
+        if (saved && /^(nofix\/|sessions\/.*\.gpx$)/.test(j0.name)) placeNofix(address);
       };
       if (!d) { done(undefined, 'Saving needs the desktop app'); return true; }
       d.umbravoxSave(coreOf.get(address) ?? 'umbravox', j0.name, toBase64(bytes)).then((p) => done(p), (e) => done(undefined, String(e?.message ?? e)));
@@ -175,6 +189,13 @@ export function noteFilesUnsupported(address: string) {
 
 // The clock anchor for Rune: the utc we sent with "time" and what the core answered (boot id, millis).
 const sentUtc = new Map<string, number>();
+const timeSent = new Set<string>();                 // addresses we sent "time" to on this connection
+/** True once per connection: "time" is sent on the first info only, so a reply always pairs with the utc it answers. */
+export function claimTimeSend(address: string): boolean {
+  if (timeSent.has(address)) return false;
+  timeSent.add(address);
+  return true;
+}
 const hints = new Map<string, { boot: number; ms: number; utc: number }>();
 export function noteTimeSent(address: string, utc: number) { sentUtc.set(address, utc); }
 export function onTimeReply(address: string, j: any) {
@@ -187,6 +208,7 @@ export function timeHint(address: string) { return hints.get(address); }
 export function dropCoreFiles(address: string) {
   sentUtc.delete(address);
   hints.delete(address);
+  timeSent.delete(address);
   if (!state[address]?.job) return;
   fail(address, 'The core disconnected during the import. Import again once it is back.');
 }

@@ -40,4 +40,4 @@ async function pulled(base, core) {
   return out;
 }
 
-module.exports = { target, save, pulled };
+module.exports = { target, save, pulled, coreDir };

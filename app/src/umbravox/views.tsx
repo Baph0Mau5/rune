@@ -171,6 +171,13 @@ function useCoreFiles(address: string): CoreFiles | undefined {
 
 const kb = (n: number) => (n < 1024 ? `${n} B` : n < 1048576 ? `${(n / 1024).toFixed(1)} kB` : `${(n / 1048576).toFixed(1)} MB`);
 
+// "nofix/WD-0012.csv" -> " · 5 placed · 2 unplaced" once Rune has tried to put its scans on a track.
+function placedNote(name: string, placed?: Record<string, { placed: number; unplaced: number }>) {
+  const m = /^nofix\/WD-(.+)\.csv$/.exec(name);
+  const c = m && placed ? placed[m[1]] : undefined;
+  return c ? ` · ${c.placed} placed · ${c.unplaced} unplaced` : '';
+}
+
 // The handheld's logs (SD card) pulled over Bluetooth into Documents/Rune/umbravox/<id>/; sessions then go to Uploads.
 function CoreFilesPanel({ b, up }: { b: BoardLive; up: boolean }) {
   const t = useTheme();
@@ -192,7 +199,7 @@ function CoreFilesPanel({ b, up }: { b: BoardLive; up: boolean }) {
       {f?.job ? <Leader label={f.job.name.replace(/^[a-z]+\//, '')} value={`${kb(f.job.got)} of ${kb(f.job.size)}${left > 1 ? ` · ${left - 1} more after` : ''}`} /> : null}
       {f && !f.job && f.listedAt ? <Body mute small>{`${f.saved ? `${f.saved} imported this time. ` : ''}${fresh ? `${fresh} new or grown on the card.` : 'Everything on the card is in Rune.'}`}</Body> : null}
       {(f?.files ?? []).slice(0, 8).map((x) => (
-        <Leader key={x.name} label={x.name.replace(/^[a-z]+\//, '')} value={`${kb(x.size)} · ${x.pulled == null ? 'not imported' : x.pulled < x.size ? 'grown since import' : 'imported'}`} />
+        <Leader key={x.name} label={x.name.replace(/^[a-z]+\//, '')} value={`${kb(x.size)} · ${x.pulled == null ? 'not imported' : x.pulled < x.size ? 'grown since import' : 'imported'}${placedNote(x.name, f?.placed)}`} />
       ))}
       {f?.error ? <Body bad small>{f.error}</Body> : null}
       {f?.lastSaved ? <Body mute small>{`Saved in ${f.lastSaved.replace(/\/[^/]+\/[^/]+$/, '')}. Session logs show on SIGINT > Uploads.`}</Body> : null}

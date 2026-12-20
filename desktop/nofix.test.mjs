@@ -245,3 +245,106 @@ test('a wrong field count or non-integer column taints later anchors too', () =>
     assert.equal(p.rows.length, 2);
   }
 });
+
+// ---- placeAll: file IO (Task 10) ----
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+
+const NF_HEAD = '#umbravox-nofix,v1,boot=7\nMAC,SSID,AuthMode,Channel,Frequency,RSSI,first_ms,last_ms,boot\n';
+const ANCHOR = `#anchor,7,1000,${UTC},gnss\n`;
+const TRACK_HEAD = 'time_utc,lat,lon,from\n';
+// first_ms 1000 / last_ms 2000 -> mid 1500 -> 0.5 s after the anchor: 2026-01-01 00:00:00 (floored)
+const TRACK_PT = TRACK_HEAD + '2026-01-01 00:00:00,51.500000,-0.120000,gps\n';
+
+function rig(files) {
+  const base = fs.mkdtempSync(path.join(os.tmpdir(), 'nofix-'));
+  const tracks = path.join(base, 'tracks');
+  fs.mkdirSync(tracks);
+  fs.mkdirSync(path.join(base, 'core1', 'nofix'), { recursive: true });
+  for (const [rel, text] of Object.entries(files)) {
+    const f = path.join(base, rel);
+    fs.mkdirSync(path.dirname(f), { recursive: true });
+    fs.writeFileSync(f, text);
+  }
+  return { base, tracks, core: path.join(base, 'core1') };
+}
+const rd = (p) => fs.readFileSync(p, 'utf8');
+
+test('placeAll writes the placed and unplaced files with their headers', async () => {
+  const bad = '02:00:00:00:00:02,"FAR",[ESS],1,2412,-50,600000,600001,7\n';
+  const r = rig({ 'core1/nofix/WD-0001.csv': NF_HEAD + ANCHOR + ROW_PLAIN + bad, 'tracks/a.csv': TRACK_PT });
+  const out = await nf.placeAll(r.base, 'core1', r.tracks);
+  assert.deepEqual(out, { '0001': { placed: 1, unplaced: 1 } });
+  const placed = rd(path.join(r.core, 'sessions', 'WD-0001-placed.csv'));
+  assert.equal(placed, nf.WIGLE_HEADER + '02:00:00:00:00:01,"TESTNET-A",[WPA2-PSK-CCMP][ESS],2026-01-01 00:00:00,4,2427,-88,51.500000,-0.120000,0,30,,,WIFI\n');
+  const un = rd(path.join(r.core, 'unplaced', 'WD-0001.csv'));
+  assert.equal(un, 'MAC,SSID,AuthMode,Channel,Frequency,RSSI,first_ms,last_ms,boot,reason\n' + bad.slice(0, -1) + ',no track\n');
+  assert.deepEqual(fs.readdirSync(path.join(r.core, 'sessions')), ['WD-0001-placed.csv']);   // no .tmp left, nothing unplaced here
+});
+
+test('placeAll: a rerun with a new track file moves rows to placed and drops the empty unplaced file', async () => {
+  const r = rig({ 'core1/nofix/WD-0001.csv': NF_HEAD + ANCHOR + ROW_PLAIN });
+  assert.deepEqual(await nf.placeAll(r.base, 'core1', r.tracks), { '0001': { placed: 0, unplaced: 1 } });
+  assert.ok(fs.existsSync(path.join(r.core, 'unplaced', 'WD-0001.csv')));
+  assert.ok(!fs.existsSync(path.join(r.core, 'sessions', 'WD-0001-placed.csv')));
+  fs.writeFileSync(path.join(r.tracks, 'late.csv'), TRACK_PT);
+  assert.deepEqual(await nf.placeAll(r.base, 'core1', r.tracks), { '0001': { placed: 1, unplaced: 0 } });
+  assert.ok(!fs.existsSync(path.join(r.core, 'unplaced', 'WD-0001.csv')));
+  assert.ok(fs.existsSync(path.join(r.core, 'sessions', 'WD-0001-placed.csv')));
+});
+
+test('placeAll: the session gpx counts as track points; the hint anchors a file without one', async () => {
+  const gpx = '<gpx><trk><trkseg><trkpt lat="40.5" lon="-3.5"><time>2026-01-01T00:00:00Z</time></trkpt></trkseg></trk></gpx>';
+  const r = rig({ 'core1/nofix/WD-0002.csv': NF_HEAD + ROW_PLAIN, 'core1/sessions/WD-0002.gpx': gpx });
+  assert.deepEqual(await nf.placeAll(r.base, 'core1', r.tracks), { '0002': { placed: 0, unplaced: 1 } });   // no anchor
+  assert.match(rd(path.join(r.core, 'unplaced', 'WD-0002.csv')), /,no anchor\n$/);
+  assert.deepEqual(await nf.placeAll(r.base, 'core1', r.tracks, { boot: 7, ms: 1000, utc: UTC }), { '0002': { placed: 1, unplaced: 0 } });
+  assert.match(rd(path.join(r.core, 'sessions', 'WD-0002-placed.csv')), /,40\.500000,-3\.500000,/);
+});
+
+test('placeAll never writes unplaced rows under sessions/', async () => {
+  const r = rig({ 'core1/nofix/WD-0001.csv': NF_HEAD + ANCHOR + ROW_PLAIN });
+  await nf.placeAll(r.base, 'core1', r.tracks);
+  assert.ok(!fs.existsSync(path.join(r.core, 'sessions')) || fs.readdirSync(path.join(r.core, 'sessions')).length === 0);
+  assert.ok(fs.existsSync(path.join(r.core, 'unplaced', 'WD-0001.csv')));
+});
+
+test('placeAll: a nofix file with no rows writes neither file', async () => {
+  const r = rig({ 'core1/nofix/WD-0003.csv': NF_HEAD + ANCHOR });
+  assert.deepEqual(await nf.placeAll(r.base, 'core1', r.tracks), { '0003': { placed: 0, unplaced: 0 } });
+  assert.ok(!fs.existsSync(path.join(r.core, 'sessions')));
+  assert.ok(!fs.existsSync(path.join(r.core, 'unplaced')));
+});
+
+test('placeAll: no nofix folder gives {}', async () => {
+  const base = fs.mkdtempSync(path.join(os.tmpdir(), 'nofix-'));
+  assert.deepEqual(await nf.placeAll(base, 'nobody', path.join(base, 'tracks')), {});
+});
+
+test('unplaced file guards formula SSIDs; the placed file keeps the SSID bytes', async () => {
+  const mk = (s, last) => `02:00:00:00:00:0${last},"${s}",[ESS],1,2412,-50,1000,2000,7\n`;
+  const ssids = ['=1+1', '+SUM(A1)', '-2', '@x', '\tx', '\rx'];
+  // \r inside a quoted field cannot survive the line reader, so only the first five are real rows
+  const rows = ssids.slice(0, 5).map((s, i) => mk(s, i)).join('') + mk('plain', 9);
+  const r = rig({ 'core1/nofix/WD-0004.csv': NF_HEAD + rows });          // no anchor: all unplaced
+  await nf.placeAll(r.base, 'core1', r.tracks);
+  const lines = rd(path.join(r.core, 'unplaced', 'WD-0004.csv')).split('\n');
+  assert.ok(lines[1].includes(',"\'=1+1",'));
+  assert.ok(lines[2].includes(',"\'+SUM(A1)",'));
+  assert.ok(lines[3].includes(',"\'-2",'));
+  assert.ok(lines[4].includes(',"\'@x",'));
+  assert.ok(lines[5].includes(',"\'\tx",'));
+  assert.ok(lines[6].includes(',"plain",'));
+  // placed rows go to WiGLE: bytes untouched
+  const r2 = rig({ 'core1/nofix/WD-0004.csv': NF_HEAD + ANCHOR + mk('=1+1', 1), 'tracks/a.csv': TRACK_PT });
+  await nf.placeAll(r2.base, 'core1', r2.tracks);
+  assert.ok(rd(path.join(r2.core, 'sessions', 'WD-0004-placed.csv')).includes(',"=1+1",'));
+  assert.ok(!fs.existsSync(path.join(r2.core, 'unplaced')));
+});
+
+test('unplaced guard also covers a CR-led SSID and an unquoted one', () => {
+  assert.equal(nf.guardRaw('02:00:00:00:00:01,"\rx",[ESS]'), '02:00:00:00:00:01,"\'\rx",[ESS]');
+  assert.equal(nf.guardRaw('02:00:00:00:00:01,=cmd,[ESS]'), "02:00:00:00:00:01,'=cmd,[ESS]");
+  assert.equal(nf.guardRaw('02:00:00:00:00:01,"ok",[ESS]'), '02:00:00:00:00:01,"ok",[ESS]');
+});

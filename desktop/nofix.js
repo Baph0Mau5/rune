@@ -190,4 +190,80 @@ function wigleRow(r, at, lat, lon) {
   return `${r.mac},${quote(r.ssid)},${r.auth},${stamp(at)},${r.chan},${r.freq},${r.rssi},${lat.toFixed(6)},${lon.toFixed(6)},0,30,,,WIFI\n`;
 }
 
-module.exports = { parseNofix, pickAnchor, parseTrackCsv, parseGpx, place, wigleRow, WIGLE_HEADER, records };
+
+// ---- file IO ----------------------------------------------------------------------------------------------
+// <base>/<core>/nofix/WD-<stamp>.csv  ->  <base>/<core>/sessions/WD-<stamp>-placed.csv (WiGLE rows, goes to Uploads)
+//                                         <base>/<core>/unplaced/WD-<stamp>.csv       (for the owner; never under sessions/)
+const fs = require('fs');
+const path = require('path');
+const { coreDir } = require('./vfiles');
+
+const DEFAULT_COLUMNS = 'MAC,SSID,AuthMode,Channel,Frequency,RSSI,first_ms,last_ms,boot';
+
+/**
+ * A raw nofix row for the human-facing unplaced file: an SSID (or first) field that a spreadsheet would read as a
+ * formula (starts with = + - @ tab CR) gets a leading ' (inside its quotes when it is quoted).
+ */
+function guardRaw(raw) {
+  return String(raw).replace(/^(?=[=+\-@\t\r])/, "'").replace(/^([^,]*,"?)(?=[=+\-@\t\r])/, "$1'");
+}
+
+async function writeAtomic(file, text) {
+  await fs.promises.mkdir(path.dirname(file), { recursive: true });
+  await fs.promises.writeFile(file + '.tmp', text);
+  await fs.promises.rename(file + '.tmp', file);
+}
+const remove = (file) => fs.promises.rm(file, { force: true });
+const readText = (file) => fs.promises.readFile(file, 'utf8').catch(() => '');
+
+async function trackPoints(tracksDir) {
+  let names = [];
+  try { names = (await fs.promises.readdir(tracksDir)).filter((n) => n.endsWith('.csv')).sort(); } catch { /* no tracks yet */ }
+  const pts = [];
+  for (const n of names) for (const p of parseTrackCsv(await readText(path.join(tracksDir, n)))) pts.push(p);
+  return pts;
+}
+
+const chains = new Map();   // one placeAll at a time per core: two overlapping runs would race on the same files
+
+/**
+ * Rebuild the placed and unplaced files for every nofix/WD-*.csv of `core`. `hint` is { boot, ms, utc } from the
+ * current connection's `time` reply (used only when a file has no anchor of its own).
+ * Returns { <stamp>: { placed, unplaced } }.
+ */
+function placeAll(base, core, tracksDir, hint) {
+  const key = path.join(String(base), coreDir(core));
+  const run = (chains.get(key) || Promise.resolve()).catch(() => {}).then(() => placeAllNow(base, core, tracksDir, hint));
+  chains.set(key, run);
+  return run;
+}
+
+async function placeAllNow(base, core, tracksDir, hint) {
+  const root = path.join(base, coreDir(core));
+  let names = [];
+  try { names = await fs.promises.readdir(path.join(root, 'nofix')); } catch (err) { if (err.code === 'ENOENT') return {}; throw err; }
+  const out = {};
+  const stamps = names.map((n) => /^WD-([A-Za-z0-9_-]+)\.csv$/.exec(n)).filter(Boolean).sort((a, b) => (a[1] < b[1] ? -1 : 1));
+  if (stamps.length === 0) return out;
+  const tracks = await trackPoints(tracksDir);
+  for (const [name, stampId] of stamps) {
+    const text = await readText(path.join(root, 'nofix', name));
+    const parsed = parseNofix(text);
+    const points = tracks.concat(parseGpx(await readText(path.join(root, 'sessions', `WD-${stampId}.gpx`))));
+    const anchor = pickAnchor(parsed.anchors, parsed.boot, hint);
+    const { placed, unplaced } = place(parsed.rows, anchor, points);
+    const placedFile = path.join(root, 'sessions', `WD-${stampId}-placed.csv`);
+    const unplacedFile = path.join(root, 'unplaced', `WD-${stampId}.csv`);
+    if (placed.length) await writeAtomic(placedFile, WIGLE_HEADER + placed.map((p) => wigleRow(p.row, p.at, p.lat, p.lon)).join(''));
+    else await remove(placedFile);
+    if (unplaced.length) {
+      const header = records(text).find((r) => r.ok && r.raw[0] !== '#');
+      const cols = header ? header.raw : DEFAULT_COLUMNS;
+      await writeAtomic(unplacedFile, `${cols},reason\n` + unplaced.map((u) => `${guardRaw(u.row.raw)},${u.reason}\n`).join(''));
+    } else await remove(unplacedFile);
+    out[stampId] = { placed: placed.length, unplaced: unplaced.length };
+  }
+  return out;
+}
+
+module.exports = { parseNofix, pickAnchor, parseTrackCsv, parseGpx, place, wigleRow, WIGLE_HEADER, records, placeAll, guardRaw };
