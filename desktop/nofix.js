@@ -59,6 +59,8 @@ function split(line) {
 }
 
 const INT = /^-?\d+$/;
+// The column line the firmware writes. Only this exact line is taken as the header: any other first line is a row.
+const DEFAULT_COLUMNS = 'MAC,SSID,AuthMode,Channel,Frequency,RSSI,first_ms,last_ms,boot';
 const MAC = /^[0-9A-Fa-f]{2}(?::[0-9A-Fa-f]{2}){5}$/;
 const int = (f) => (INT.test(f) ? Number(f) : NaN);
 
@@ -84,7 +86,7 @@ function parseNofix(text) {
       }
       continue;
     }
-    if (!sawHeader && rec.ok) { sawHeader = true; continue; }   // the column header (a malformed line is never taken for it)
+    if (!sawHeader && rec.ok && rec.raw === DEFAULT_COLUMNS) { sawHeader = true; continue; }   // a file that lost its column line keeps its first row
     const r = row(rec);
     if (!r.good) tainted = true;                             // any record that is not a good row distrusts later anchors
     delete r.good;
@@ -198,14 +200,18 @@ const fs = require('fs');
 const path = require('path');
 const { coreDir } = require('./vfiles');
 
-const DEFAULT_COLUMNS = 'MAC,SSID,AuthMode,Channel,Frequency,RSSI,first_ms,last_ms,boot';
-
 /**
- * A raw nofix row for the human-facing unplaced file: an SSID (or first) field that a spreadsheet would read as a
- * formula (starts with = + - @ tab CR) gets a leading ' (inside its quotes when it is quoted).
+ * A raw nofix row for the human-facing unplaced file. Every field that is not a plain integer (RSSI "-71", ms, boot,
+ * channel stay bare numbers) is quoted, and gets a leading ' when a spreadsheet would read it as a formula (starts
+ * with = + - @ tab CR). The SSID (field 1) is text, so it is always treated that way. A malformed line is kept
+ * whole as one quoted, guarded cell, so it can never leave an open quote in the file.
  */
+const FORMULA = /^[=+\-@\t\r]/;
+const guardCell = (s) => quote(FORMULA.test(s) ? `'${s}` : s);
 function guardRaw(raw) {
-  return String(raw).replace(/^(?=[=+\-@\t\r])/, "'").replace(/^([^,]*,"?)(?=[=+\-@\t\r])/, "$1'");
+  const f = split(String(raw));
+  if (!f) return guardCell(String(raw));
+  return f.map((x, i) => (i !== 1 && INT.test(x) ? x : guardCell(x))).join(',');
 }
 
 async function writeAtomic(file, text) {
@@ -257,9 +263,7 @@ async function placeAllNow(base, core, tracksDir, hint) {
     if (placed.length) await writeAtomic(placedFile, WIGLE_HEADER + placed.map((p) => wigleRow(p.row, p.at, p.lat, p.lon)).join(''));
     else await remove(placedFile);
     if (unplaced.length) {
-      const header = records(text).find((r) => r.ok && r.raw[0] !== '#');
-      const cols = header ? header.raw : DEFAULT_COLUMNS;
-      await writeAtomic(unplacedFile, `${cols},reason\n` + unplaced.map((u) => `${guardRaw(u.row.raw)},${u.reason}\n`).join(''));
+      await writeAtomic(unplacedFile, `${DEFAULT_COLUMNS},reason\n` + unplaced.map((u) => `${guardRaw(u.row.raw)},${u.reason}\n`).join(''));
     } else await remove(unplacedFile);
     out[stampId] = { placed: placed.length, unplaced: unplaced.length };
   }

@@ -279,7 +279,8 @@ test('placeAll writes the placed and unplaced files with their headers', async (
   const placed = rd(path.join(r.core, 'sessions', 'WD-0001-placed.csv'));
   assert.equal(placed, nf.WIGLE_HEADER + '02:00:00:00:00:01,"TESTNET-A",[WPA2-PSK-CCMP][ESS],2026-01-01 00:00:00,4,2427,-88,51.500000,-0.120000,0,30,,,WIFI\n');
   const un = rd(path.join(r.core, 'unplaced', 'WD-0001.csv'));
-  assert.equal(un, 'MAC,SSID,AuthMode,Channel,Frequency,RSSI,first_ms,last_ms,boot,reason\n' + bad.slice(0, -1) + ',no track\n');
+  assert.equal(un, 'MAC,SSID,AuthMode,Channel,Frequency,RSSI,first_ms,last_ms,boot,reason\n'
+    + '"02:00:00:00:00:02","FAR","[ESS]",1,2412,-50,600000,600001,7,no track\n');
   assert.deepEqual(fs.readdirSync(path.join(r.core, 'sessions')), ['WD-0001-placed.csv']);   // no .tmp left, nothing unplaced here
 });
 
@@ -344,7 +345,40 @@ test('unplaced file guards formula SSIDs; the placed file keeps the SSID bytes',
 });
 
 test('unplaced guard also covers a CR-led SSID and an unquoted one', () => {
-  assert.equal(nf.guardRaw('02:00:00:00:00:01,"\rx",[ESS]'), '02:00:00:00:00:01,"\'\rx",[ESS]');
-  assert.equal(nf.guardRaw('02:00:00:00:00:01,=cmd,[ESS]'), "02:00:00:00:00:01,'=cmd,[ESS]");
-  assert.equal(nf.guardRaw('02:00:00:00:00:01,"ok",[ESS]'), '02:00:00:00:00:01,"ok",[ESS]');
+  assert.equal(nf.guardRaw('02:00:00:00:00:01,"\rx",[ESS]'), '"02:00:00:00:00:01","\'\rx","[ESS]"');
+  assert.equal(nf.guardRaw('02:00:00:00:00:01,=cmd,[ESS]'), '"02:00:00:00:00:01","\'=cmd","[ESS]"');
+  assert.equal(nf.guardRaw('02:00:00:00:00:01,"ok",[ESS]'), '"02:00:00:00:00:01","ok","[ESS]"');
+});
+
+// Final review F2: every field that is not a plain number is guarded and quoted.
+test('F2: a formula in any field (auth, mac) is guarded; plain numbers stay bare', () => {
+  assert.equal(nf.guardRaw('02:00:00:00:00:01,"x","=HYPERLINK(""a"")",1,2412,-71,1000,2000,7'),
+    '"02:00:00:00:00:01","x","\'=HYPERLINK(""a"")",1,2412,-71,1000,2000,7');
+  assert.equal(nf.guardRaw('@SUM(1),"x",+1,1,2412,-71,1,2,7'), '"\'@SUM(1)","x","\'+1",1,2412,-71,1,2,7');
+  assert.equal(nf.guardRaw('a,"s",-71,-7x'), '"a","s",-71,"\'-7x"');
+  assert.equal(nf.guardRaw('a,-2,1'), '"a","\'-2",1');   // the SSID column is text even when it looks like a number
+});
+
+test('F2: a malformed line becomes one quoted, guarded cell (no open quote left)', () => {
+  assert.equal(nf.guardRaw('=cmd|"x,"open'), '"\'=cmd|""x,""open"');
+  assert.equal(nf.guardRaw('02:00:00:00:00:09,"TESTN'), '"02:00:00:00:00:09,""TESTN"');
+});
+
+test('F2: unplaced file always has DEFAULT_COLUMNS + reason; formula auth and malformed lines guarded', async () => {
+  const evil = '02:00:00:00:00:05,"x",=1+1,1,2412,-71,1000,2000,7\n';
+  const cut = '=2+2,"open\n';
+  const r = rig({ 'core1/nofix/WD-0005.csv': '#umbravox-nofix,v1,boot=7\n' + evil + cut });   // no column line
+  assert.deepEqual(await nf.placeAll(r.base, 'core1', r.tracks), { '0005': { placed: 0, unplaced: 2 } });
+  assert.equal(rd(path.join(r.core, 'unplaced', 'WD-0005.csv')),
+    'MAC,SSID,AuthMode,Channel,Frequency,RSSI,first_ms,last_ms,boot,reason\n'
+    + '"02:00:00:00:00:05","x","\'=1+1",1,2412,-71,1000,2000,7,no anchor\n'
+    + '"\'=2+2,""open",no anchor\n');
+});
+
+test('F2: a file without its column line keeps its first row; only DEFAULT_COLUMNS is taken as the header', () => {
+  const p = nf.parseNofix('#umbravox-nofix,v1,boot=7\n' + ROW_PLAIN + ROW_EMPTY);
+  assert.equal(p.rows.length, 2);
+  assert.equal(p.rows[0].ssid, 'TESTNET-A');
+  const q = nf.parseNofix(HEAD + ROW_PLAIN);
+  assert.equal(q.rows.length, 1);
 });
