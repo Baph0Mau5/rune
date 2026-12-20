@@ -12,7 +12,7 @@ type UpdateState = {
 type Bridge = { updateStatus(): Promise<UpdateState>; updateCheck(): Promise<UpdateState>; updateInstall(): Promise<UpdateState>; updateAuto(on: boolean): Promise<UpdateState>; onUpdateEvent(cb: (s: UpdateState) => void): () => void };
 const bridge = (): Bridge | undefined => { const d = typeof window !== 'undefined' ? (window as any).runeDesktop : undefined; return d && d.updateStatus ? d : undefined; };
 
-const KIND: Record<string, string> = { appimage: 'AppImage', deb: 'Debian package (.deb)', rpm: 'RPM package', pacman: 'pacman package', source: 'from source (git)', unknown: 'unknown' };
+const KIND: Record<string, string> = { appimage: 'AppImage', deb: 'Debian package (.deb)', rpm: 'RPM package', pacman: 'pacman package', source: 'from source (git)', nsis: 'Windows installer', portable: 'Windows portable exe', unknown: 'unknown' };
 const mb = (n: number) => `${(n / 1048576).toFixed(1)} MB`;
 
 export function UpdatesView() {
@@ -44,7 +44,7 @@ export function UpdatesView() {
         <Check checked={s.auto} onChange={(on) => b.updateAuto(on)} label="Check once a day on its own" />
         <Body mute small>{src
           ? 'This copy runs from the git checkout: an update pulls the new commits, installs packages if they changed, rebuilds the page and restarts Rune.'
-          : 'An update downloads the release for this system, checks it against the release checksums and installs it. Packages ask for your password, the way the system installer does. Rune restarts afterwards; your logs and settings stay.'}</Body>
+          : 'An update downloads the release for this system, checks it against the release checksums and installs it. Linux packages ask for your password, the way the system installer does. Rune restarts afterwards; your logs and settings stay.'}</Body>
         {!src ? <Body mute small>No GitHub account needed. A GitHub token under Settings &gt; API Keys is optional: it only lifts GitHub's hourly limit on checks.</Body> : null}
       </Panel>
       {s.available && s.notes ? (

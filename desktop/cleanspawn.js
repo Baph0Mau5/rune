@@ -9,6 +9,8 @@ const CLOSE_THEN_EXEC = 'for f in /proc/$$/fd/*; do n=${f##*/}; if [ "$n" -gt 2 
 
 /** spawn(cmd, args, opts), with only stdin, stdout and stderr passed on. */
 function spawnClean(cmd, args = [], opts = {}) {
+  // Windows has no /proc or bash, and Node already keeps Rune's handles out of children there.
+  if (process.platform === 'win32') return spawn(cmd, args, opts);
   return spawn('/bin/bash', ['-c', CLOSE_THEN_EXEC, 'rune', cmd, ...args], opts);
 }
 

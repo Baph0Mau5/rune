@@ -7,6 +7,9 @@
 //   .deb / .rpm / pacman download the package for this distro and install it with the system's
 //                        package manager through pkexec (the usual password prompt), then restart
 //   from source          git pull, npm ci where a lock file changed, rebuild the page, restart
+//   Windows installer    download the new setup exe and run it silently over this install, which
+//                        restarts Rune (the same flags electron-builder's own updater uses)
+//   Windows portable     download the new portable exe and swap it in once Rune has closed
 // Every download is checked against the release's SHA256SUMS.txt before it is installed.
 //
 // Release asset names (made by .github/workflows/release.yml; no version in them, so the README's
@@ -14,6 +17,7 @@
 //   Rune-ubuntu-amd64.deb  Rune-kali-amd64.deb  Rune-parrot-amd64.deb  Rune-fedora-x86_64.rpm
 //   Rune-arch-x86_64.pkg.tar.zst  Rune-linux-x86_64.AppImage
 //   Rune-uconsole-arm64.deb  Rune-uconsole-arm64.pkg.tar.zst  Rune-uconsole-arm64.AppImage
+//   Rune-windows-x64-setup.exe  Rune-windows-x64-portable.exe
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -45,6 +49,8 @@ const repoRoot = () => path.resolve(__dirname, '..');
 async function detectKind() {
   if (process.env.APPIMAGE) return 'appimage';
   if (!app.isPackaged) return fs.existsSync(path.join(repoRoot(), '.git')) ? 'source' : 'unknown';
+  // electron-builder's portable exe sets this to the exe the user started; otherwise it's the installer's copy.
+  if (process.platform === 'win32') return process.env.PORTABLE_EXECUTABLE_FILE ? 'portable' : 'nsis';
   const exe = process.execPath;
   if (await ok('dpkg', ['-S', exe])) return 'deb';
   if (await ok('rpm', ['-qf', exe])) return 'rpm';
@@ -61,6 +67,8 @@ function assetFor(assets) {
     deb: arm ? 'Rune-uconsole-arm64.deb' : `Rune-${debDistro}-amd64.deb`,
     rpm: arm ? null : 'Rune-fedora-x86_64.rpm',
     pacman: arm ? 'Rune-uconsole-arm64.pkg.tar.zst' : 'Rune-arch-x86_64.pkg.tar.zst',
+    nsis: arm ? null : 'Rune-windows-x64-setup.exe',
+    portable: arm ? null : 'Rune-windows-x64-portable.exe',
   }[state.kind];
   return want ? assets.find((a) => a.name === want) || null : null;
 }
@@ -155,6 +163,25 @@ async function install() {
       setTimeout(() => app.exit(0), 300);
       return state;
     }
+    if (state.kind === 'nsis') {
+      // Silent install over this one, into the folder it was installed to; it starts Rune again when done.
+      set({ busy: 'Restarting' });
+      spawnClean(file, ['--updated', '/S', '--force-run'], { detached: true, stdio: 'ignore' }).unref();
+      setTimeout(() => app.exit(0), 300);
+      return state;
+    }
+    if (state.kind === 'portable') {
+      // The running exe is locked until Rune closes: a hidden PowerShell waits for that, swaps the new
+      // one in and starts it. The download is moved beside the old exe first, so the swap is a rename.
+      const cur = process.env.PORTABLE_EXECUTABLE_FILE, next = `${cur}.new`;
+      fs.copyFileSync(file, next); fs.unlinkSync(file);
+      const q = (x) => `'${String(x).replace(/'/g, "''")}'`;
+      const ps = `$n=${q(next)};$c=${q(cur)};for($i=0;$i -lt 120;$i++){try{Move-Item -LiteralPath $n -Destination $c -Force -ErrorAction Stop;break}catch{Start-Sleep -Milliseconds 500}};Start-Process -FilePath $c`;
+      set({ busy: 'Restarting' });
+      spawnClean('powershell.exe', ['-NoProfile', '-WindowStyle', 'Hidden', '-Command', ps], { detached: true, stdio: 'ignore', windowsHide: true }).unref();
+      setTimeout(() => app.exit(0), 300);
+      return state;
+    }
     // Packages: the system's own installer, as root through polkit (a password prompt).
     const cmd = { deb: ['apt-get', 'install', '-y', '--allow-downgrades', file], rpm: ['dnf', 'install', '-y', file], pacman: ['pacman', '-U', '--noconfirm', file] }[state.kind];
     if (!cmd) throw new Error('Rune cannot tell how it was installed, so it cannot update itself: download the new version from the Releases page.');
@@ -194,7 +221,7 @@ function setup({ ipcMain, allowed, app: a, userData, sendToPage }) {
   cacheDir = path.join(userData, 'updates');
   loadSettings();
   state.current = app.getVersion();
-  state.distro = osRelease().name || os.type();
+  state.distro = osRelease().name || (process.platform === 'win32' ? `Windows ${os.release()}` : os.type());
   const h = (name, fn) => ipcMain.handle(name, async (e, ...x) => { if (!allowed(e)) throw new Error('not allowed'); return fn(...x); });
   h('update-status', () => state);
   h('update-check', () => check());
