@@ -55,7 +55,10 @@
       "icon.png",
       "updater.js",
       "nodelog.js",
-      "ghostlink.js"
+      "ghostlink.js",
+      "linkfail.js",
+      "vfiles.js",
+      "nofix.js"
     ],
     "extraResources": [
       {
