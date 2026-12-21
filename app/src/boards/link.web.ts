@@ -7,7 +7,7 @@ import { flipperBoards, idFromBle, noteFlipperBoard } from './bridge';
 import { addSubGhzFind, dropSubGhzSource, setSubGhzStatus } from '../subghz/store';
 import { dropFlipperLogs, onFlipperLogLine } from '../subghz/pull';
 import { claimTimeSend, dropCoreFiles, noteFilesUnsupported, noteTimeSent, onTimeReply, onUmbravoxFileLine } from '../umbravox/pull';
-import { parseCluster, mergeClusterMore } from '../umbravox/pullcore';
+import { parseCluster, clusterStep } from '../umbravox/pullcore';
 import { noteAp } from '../drive/feed';
 import { dropLoraBoard, getBoardLora, onBoardLoraLine } from '../lora/boards';
 import { noteCapture } from '../map/captures';
@@ -398,14 +398,13 @@ function onLine(address: string, raw: string) {
         else if (Array.isArray(j.list)) {
           // An UMBRAVOX handheld also says which coordinator each node reports through, and lists the coordinators.
           const tree = parseCluster(j, now);
-          const all: Record<string, ClusterNode> = {};
-          for (const x of Object.values(tree.nodes)) all[x.id] = x;
-          p.cnodes = all;
+          const st = clusterStep({ shown: b.cnodes, stage: b.cstage }, j, now);
+          p.cnodes = st.shown; p.cstage = st.stage;
           p.ccoords = tree.coords;
         }
       }
       // The rest of a reply's node list (one line holds only so many): added to the list the reply set.
-      if (j.ev === 'more' && b.cnodes) p.cnodes = mergeClusterMore(b.cnodes, j, now);
+      if (j.ev === 'more') { const st = clusterStep({ shown: b.cnodes, stage: b.cstage }, j, now); p.cnodes = st.shown; p.cstage = st.stage; }
       // A node joined or went quiet: ask the core for its list now rather than at the next poll.
       if (j.ev === 'node_join' || j.ev === 'node_lost' || j.ev === 'coord_join' || j.ev === 'coord_lost' || j.ev === 'role') bridge()?.send(address, 'cluster').catch(() => {});
       break;

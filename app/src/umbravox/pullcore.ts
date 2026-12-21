@@ -71,6 +71,20 @@ export function mergeClusterMore(prev: Record<string, TreeNode> | undefined, j: 
   return addTreeNodes({ ...(prev ?? {}) }, j, now);
 }
 
+/**
+ * The node list Rune shows, from a core's `cluster` reply and its `ev:"more"` lines. A line with `more: true` has
+ * more to follow: it is staged and the shown list stays until the last part, then the whole list is swapped in, so
+ * a re-asked list never flickers down to its first page. A reply with no marker (it fit, or older firmware) is shown
+ * at once. A "more" with nothing staged (its reply was lost) is ignored; the next reply starts over.
+ */
+export type ClusterView = { shown: Record<string, TreeNode> | undefined; stage: Record<string, TreeNode> | undefined };
+export function clusterStep(st: ClusterView, j: any, now: number): ClusterView {
+  const isMore = j?.ev === 'more';
+  if (isMore && !st.stage) return st;
+  const nodes = isMore ? addTreeNodes({ ...st.stage }, j, now) : addTreeNodes({}, j, now);
+  return j?.more === true ? { shown: st.shown, stage: nodes } : { shown: nodes, stage: undefined };
+}
+
 /** A full `cluster` reply: nodes (with the coordinator each reports through) and the live coordinators. */
 export function parseCluster(j: any, now: number): { nodes: Record<string, TreeNode>; coords: Record<string, Coord> } {
   const nodes = addTreeNodes({}, j, now);

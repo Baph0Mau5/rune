@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { addFile, toImport, takeChunk, joinBytes, toBase64, parseCluster, mergeClusterMore, parseTimeReply } from './pullcore.ts';
+import { addFile, toImport, takeChunk, joinBytes, toBase64, parseCluster, mergeClusterMore, clusterStep, parseTimeReply } from './pullcore.ts';
 
 const b64 = (s) => Buffer.from(s, 'utf8').toString('base64');
 
@@ -83,4 +83,27 @@ test('mergeClusterMore adds the nodes a cluster reply had no room for', () => {
   assert.equal(Object.keys(first).length, 1);          // the earlier list is not changed in place
   assert.deepEqual(mergeClusterMore(undefined, { ev: 'more', list: [{ id: 'X' }] }, now), { X: { id: 'X', rx: 0, lastAt: now } });
   assert.deepEqual(mergeClusterMore(first, { ev: 'more' }, now), first);
+});
+
+test('clusterStep keeps the shown list until a paged reply is whole', () => {
+  const now = 100000;
+  const shown = { A: { id: 'A', rx: 0, lastAt: now }, B: { id: 'B', rx: 0, lastAt: now }, C: { id: 'C', rx: 0, lastAt: now } };
+  // A reply with more to follow: staged, the shown list stays.
+  let st = clusterStep({ shown, stage: undefined }, { t: 'cluster', role: 'core', list: [{ id: 'A' }], more: true }, now);
+  assert.equal(st.shown, shown);
+  st = clusterStep(st, { t: 'cluster', ev: 'more', list: [{ id: 'B' }], more: true }, now);
+  assert.equal(st.shown, shown);
+  // The last part: swapped in whole (C has left), nothing staged.
+  st = clusterStep(st, { t: 'cluster', ev: 'more', list: [{ id: 'D' }] }, now);
+  assert.deepEqual(Object.keys(st.shown).sort(), ['A', 'B', 'D']);
+  assert.equal(st.stage, undefined);
+  // A reply that fits (or older firmware with no marker) is shown at once.
+  st = clusterStep(st, { t: 'cluster', role: 'core', list: [{ id: 'E' }] }, now);
+  assert.deepEqual(Object.keys(st.shown), ['E']);
+  // A "more" with nothing staged (its reply was lost) is ignored; a new reply restarts staging.
+  st = clusterStep(st, { t: 'cluster', ev: 'more', list: [{ id: 'Z' }] }, now);
+  assert.deepEqual(Object.keys(st.shown), ['E']);
+  st = clusterStep(st, { t: 'cluster', role: 'core', list: [{ id: 'F' }], more: true }, now);
+  st = clusterStep(st, { t: 'cluster', role: 'core', list: [{ id: 'G' }] }, now);
+  assert.deepEqual(Object.keys(st.shown), ['G']);
 });

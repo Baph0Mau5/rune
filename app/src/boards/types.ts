@@ -33,6 +33,7 @@ export type BoardLive = {
   cluster?: { role: string; linked: boolean; nodes: number; id?: string; core?: string; list?: { id: string; rx: number; age: number }[] };
   /** Nodes linked to this board as a core: a Sigil cluster core's list, or the nodes a Biscuit hub relays from. */
   cnodes?: Record<string, ClusterNode>;
+  cstage?: Record<string, ClusterNode>;    // an UMBRAVOX node list still arriving in "more" lines (pullcore clusterStep)
   /** UMBRAVOX handheld: its live coordinators (the nodes behind one carry `via`). */
   ccoords?: Record<string, { id: string; nodes: number; rx: number; lastAt: number }>;
   /** Biscuit only: its node role and fleet setup, as it last reported them. */
