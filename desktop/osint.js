@@ -7,6 +7,10 @@
 //   Rune's own drive logs not yet merged: Documents/Rune/drives/*.csv (WiGLE CSV, Biscuits / this PC).
 //   Sub-GHz: Documents/Rune/subghz/*.csv (Rune) and subghz/flipper/<flipper>/*.csv (pulled off Flippers).
 //   Routes: Documents/Rune/tracks/*.csv, plus routes rebuilt from the log rows' own positions in time order.
+//   UMBRAVOX: logs pulled off a handheld over its link (app/src/umbravox/pull.ts, desktop/vfiles.js) into
+//     Documents/Rune/umbravox/<core>/sessions: WD-*.csv (WiGLE CSV, and WD-*-placed.csv, the scans without GPS that
+//     desktop/nofix.js put on Rune's tracks) and WD-*.gpx (the handheld's own track, a route). Its nofix/ and
+//     unplaced/ rows have no position and its captures/ are pcaps: none of them are map rows.
 //   LoRa: nodes with a position in LoRa Tunnel's status file (data_dir/rune-status.json), where it runs.
 //   ADS-B: <master-log>/adsb.csv (desktop/adsb.js writes every row there and to a session file in
 //     Documents/Rune/adsb/); the session files only when no master log is found, so no row counts twice.
@@ -180,6 +184,25 @@ function readAdsb(file, srcIdx, cols) {
   return n;
 }
 
+// The handheld's GPX track (sessions/WD-*.gpx): trkpt lat/lon with a <time>. Same reader as nofix.js uses.
+function readGpx(file, routes, timed) {
+  const trail = [];
+  for (const p of require('./nofix').parseGpx(readText(file))) if (okPos(p.lat, p.lon)) trail.push([p.at, p.lat, p.lon]);
+  addRoutes(trail, routes, timed);
+  return trail.length;
+}
+
+// Each handheld's folder (its core id) under Documents/Rune/umbravox, and the files in its sessions/ with this ending.
+function umbravoxFiles(runeDir, ext) {
+  const base = path.join(runeDir, 'umbravox');
+  let cores = [];
+  try { cores = fs.readdirSync(base, { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => d.name).sort(); } catch { return []; }
+  return cores.flatMap((c) => {
+    const dir = path.join(base, c, 'sessions');
+    try { return fs.readdirSync(dir).filter((n) => n.endsWith(ext)).sort().map((n) => ({ core: c, file: path.join(dir, n) })); } catch { return []; }
+  });
+}
+
 function readTrack(file, routes, timed) {
   const trail = [];
   for (const l of readText(file).split(/\r?\n/).slice(1)) {
@@ -222,9 +245,12 @@ function load(documents) {
     subghz: [...csvFiles(path.join(runeDir, 'subghz')), ...(() => { try { return fs.readdirSync(path.join(runeDir, 'subghz', 'flipper')).flatMap((d) => csvFiles(path.join(runeDir, 'subghz', 'flipper', d))); } catch { return []; } })()],
     tracks: csvFiles(path.join(runeDir, 'tracks')),
     lora: csvFiles(path.join(runeDir, 'lora')),
+    umbravox: umbravoxFiles(runeDir, '.csv'),
+    umbravoxTracks: umbravoxFiles(runeDir, '.gpx'),
     adsb: master && fs.existsSync(path.join(master, 'adsb.csv')) ? [path.join(master, 'adsb.csv')] : master ? [] : csvFiles(path.join(runeDir, 'adsb')),
   };
-  const all = [...files.master, ...files.drives, ...files.subghz, ...files.tracks, ...files.adsb, ...files.lora];
+  const all = [...files.master, ...files.drives, ...files.subghz, ...files.tracks, ...files.adsb, ...files.lora,
+    ...files.umbravox.map((x) => x.file), ...files.umbravoxTracks.map((x) => x.file)];
   const key = all.map((f) => { try { const s = fs.statSync(f); return `${f}:${s.size}:${s.mtimeMs}`; } catch { return f; } }).join('|');
   if (cache && cache.key === key) return cache.data;
 
@@ -235,6 +261,8 @@ function load(documents) {
   for (const f of files.subghz) { const i = src(`Sub-GHz ${path.relative(path.join(runeDir, 'subghz'), f)}`, f); sources[i].rows = readSubGhz(f, i, cols); }
   for (const f of files.adsb) { const i = src(`ADS-B ${path.basename(f)}`, f); sources[i].rows = readAdsb(f, i, cols); }
   for (const f of files.tracks) { const i = src(`track ${path.basename(f)}`, f); sources[i].rows = readTrack(f, routes, timed); }
+  for (const x of files.umbravox) { const i = src(`UMBRAVOX ${x.core}/${path.basename(x.file)}`, x.file); sources[i].rows = readWigle(x.file, i, cols, routes, timed); }
+  for (const x of files.umbravoxTracks) { const i = src(`UMBRAVOX track ${x.core}/${path.basename(x.file)}`, x.file); sources[i].rows = readGpx(x.file, routes, timed); }
   for (const f of files.lora) { const i = src(`LoRa ${path.basename(f)}`, f); sources[i].rows = readLoraCsv(f, i, cols); }
   const li = src('LoRa nodes (LoRa Tunnel)', null);
   const lr = readLora(li, cols); sources[li].rows = lr.n; sources[li].file = lr.file;
