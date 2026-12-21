@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { addFile, toImport, takeChunk, joinBytes, toBase64, parseCluster, parseTimeReply } from './pullcore.ts';
+import { addFile, toImport, takeChunk, joinBytes, toBase64, parseCluster, mergeClusterMore, parseTimeReply } from './pullcore.ts';
 
 const b64 = (s) => Buffer.from(s, 'utf8').toString('base64');
 
@@ -71,4 +71,16 @@ test('parseTimeReply takes numbers only', () => {
   assert.equal(parseTimeReply({ t: 'time', ms: 1200 }, 1), null);
   assert.equal(parseTimeReply({ t: 'time', boot: 3, ms: '1200' }, 1), null);
   assert.equal(parseTimeReply({ t: 'time', boot: -1, ms: 5 }, 1), null);
+});
+
+test('mergeClusterMore adds the nodes a cluster reply had no room for', () => {
+  const now = 100000;
+  const first = parseCluster({ t: 'cluster', role: 'core', list: [{ id: 'A1B2', rx: 3, age: 2, via: '9F00' }] }, now).nodes;
+  const all = mergeClusterMore(first, { t: 'cluster', ev: 'more', list: [{ id: 'C3D4', rx: 0, age: 1, via: '9F00' }, { id: 'bad' }, null] }, now);
+  assert.deepEqual(Object.keys(all).sort(), ['A1B2', 'C3D4', 'bad']);
+  assert.equal(all.C3D4.via, '9F00');
+  assert.equal(all.C3D4.lastAt, now - 1000);
+  assert.equal(Object.keys(first).length, 1);          // the earlier list is not changed in place
+  assert.deepEqual(mergeClusterMore(undefined, { ev: 'more', list: [{ id: 'X' }] }, now), { X: { id: 'X', rx: 0, lastAt: now } });
+  assert.deepEqual(mergeClusterMore(first, { ev: 'more' }, now), first);
 });

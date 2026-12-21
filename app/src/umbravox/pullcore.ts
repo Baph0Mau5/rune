@@ -58,13 +58,22 @@ export function takeChunk(job: { got: number }, j: { o?: unknown; e?: unknown; d
   return { action: 'take', got: o + bytes.length, bytes };
 }
 
-/** A full `cluster` reply: nodes (with the coordinator each reports through) and the live coordinators. */
-export function parseCluster(j: any, now: number): { nodes: Record<string, TreeNode>; coords: Record<string, Coord> } {
-  const nodes: Record<string, TreeNode> = {};
+function addTreeNodes(nodes: Record<string, TreeNode>, j: any, now: number): Record<string, TreeNode> {
   for (const x of Array.isArray(j?.list) ? j.list : []) {
     if (!x || typeof x.id !== 'string') continue;
     nodes[x.id] = { id: x.id, rx: num(x.rx), lastAt: now - num(x.age) * 1000, ...(typeof x.via === 'string' && x.via ? { via: x.via } : {}) };
   }
+  return nodes;
+}
+
+/** A `{"t":"cluster","ev":"more"}` line: the nodes the last reply had no room for, added to a copy of its list. */
+export function mergeClusterMore(prev: Record<string, TreeNode> | undefined, j: any, now: number): Record<string, TreeNode> {
+  return addTreeNodes({ ...(prev ?? {}) }, j, now);
+}
+
+/** A full `cluster` reply: nodes (with the coordinator each reports through) and the live coordinators. */
+export function parseCluster(j: any, now: number): { nodes: Record<string, TreeNode>; coords: Record<string, Coord> } {
+  const nodes = addTreeNodes({}, j, now);
   const coords: Record<string, Coord> = {};
   for (const x of Array.isArray(j?.coords) ? j.coords : []) {
     if (!x || typeof x.id !== 'string') continue;
