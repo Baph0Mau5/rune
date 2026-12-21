@@ -289,7 +289,7 @@ function CoreRite({ b }: { b: BoardLive }) {
   const five = mine.filter((a) => bandOf(a.ch) === '5').length;
   const contacts = mine.map((a) => ({ key: a.bssid, a: bssidAngle(a.bssid, SEED), r: rssiRadius(a.rssi, 1), color: bandOf(a.ch) === '5' ? t.acc : t.violet2, age: (now - a.last) / 1000 }));
   // Node sigils in a stable order (by id), so a node keeps its slot; live means heard within 75 s.
-  const cn = coreNodes(b.cnodes, now);
+  const cn = coreNodes(b.cnodes, now, b.ccoords);
   // Heat from each node's report count: the more it reports, the hotter its sigil (full at 20 reports a minute).
   const heat = useRef({ heats: {} as Record<string, number>, marks: {} as Record<string, number>, at: Date.now() });
   const tNow = Date.now();

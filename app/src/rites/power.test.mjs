@@ -186,3 +186,22 @@ test('sealCountParam: ?seal=N for the sampler, 0..12, default 6', () => {
   assert.equal(sealCountParam('?rites=1'), 6);
   assert.equal(sealCountParam('?seal=x'), 6);
 });
+
+test('coreNodes: a node behind a coordinator takes its share of what the coordinator delivered', () => {
+  const now = 100000;
+  const cnodes = { A: { id: 'A', rx: 50, lastAt: now }, B: { id: 'B', rx: 0, lastAt: now, via: 'C0' }, D: { id: 'D', rx: 0, lastAt: now, via: 'C0' }, E: { id: 'E', rx: 0, lastAt: now, via: 'GONE' } };
+  const ccoords = { C0: { id: 'C0', nodes: 4, rx: 1000, lastAt: now } };
+  const n = Object.fromEntries(coreNodes(cnodes, now, ccoords).map((x) => [x.key, x.rx]));
+  assert.deepEqual(n, { A: 50, B: 250, D: 250, E: 0 });   // the coordinator's own count (4), not how many are listed
+  // No coordinator map (older firmware): unchanged.
+  assert.deepEqual(coreNodes(cnodes, now).map((x) => x.rx), [50, 0, 0, 0]);
+  // A coordinator with no nodes yet does not divide by zero.
+  assert.equal(coreNodes({ B: { id: 'B', rx: 0, lastAt: now, via: 'C0' } }, now, { C0: { id: 'C0', nodes: 0, rx: 9, lastAt: now } })[0].rx, 9);
+});
+
+test('coreOf passes the core\'s coordinators to coreNodes', () => {
+  const now = 100000;
+  const b = { address: 'x', status: 'connected', kind: 'sigil', info: { fw: 'umbravox/2' }, cluster: { role: 'core' },
+    cnodes: { B: { id: 'B', rx: 0, lastAt: now, via: 'C0' } }, ccoords: { C0: { id: 'C0', nodes: 1, rx: 30, lastAt: now } } };
+  assert.equal(coreOf([b], now).nodes[0].rx, 30);
+});
