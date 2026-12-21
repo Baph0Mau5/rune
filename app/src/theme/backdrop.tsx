@@ -9,7 +9,7 @@ import { Seal } from '../rites/seal';
 import { sealNodesOf } from '../rites/devices';
 import { heatTick } from '../rites/heat';
 import { activityOf } from '../rites/geometry';
-import { coreOf } from '../rites/power';
+import { coreOf, sealOpacity } from '../rites/power';
 import { getLink } from '../boards/link';
 import { devHomeBoards } from '../rites/devdata';
 import { getPalette, useThemeSpec } from './store';
@@ -43,19 +43,19 @@ export function BackgroundFill({ bg }: { bg: Background }) {
 }
 
 /** The HUD's background. Inside a section (veiled) it steps back behind the pages by the theme's dim. */
-export function Backdrop({ veiled }: { veiled: boolean }) {
+export function Backdrop({ veiled, strong = false }: { veiled: boolean; strong?: boolean }) {
   const t = useThemeSpec();
   return (
     <>
       <BackgroundFill bg={t.background} />
       {veiled ? <View style={[StyleSheet.absoluteFill, { backgroundColor: getPalette().scrim }]} pointerEvents="none" /> : null}
-      {ritesOf(t).circle ? <BackCircle /> : null}
+      {ritesOf(t).circle ? <BackCircle strong={strong} /> : null}
     </>
   );
 }
 
 /** The circle rite: UMBRAVOX's figure, large and faint, behind every page (above the background, under the panels). */
-function BackCircle() {
+function BackCircle({ strong }: { strong: boolean }) {
   const { width, height } = useWindowDimensions();
   // Rune's devices as sigils around the seal, like the T-Display's nodes: read once a second (not on every link
   // event: a board's data lines change the link state many times a second).
@@ -91,10 +91,10 @@ function BackCircle() {
   const h = heatTick(heat.current.heats, heat.current.marks, readings, now - heat.current.at, full);
   if (h.advanced) heat.current = { heats: h.heats, marks: h.marks, at: now };
   const hot = nodes.map((n) => ({ ...n, heat: h.heats[n.key] }));
-  // The hotter the nodes run, the more the seal shows through (16% at rest, up to 28%).
+  // The hotter the nodes run, the more the seal shows through (sealOpacity: stronger behind the drive pages).
   const fire = Math.max(0, ...hot.map((n) => (n.live ? n.heat ?? 0 : 0)));
   return (
-    <View style={[StyleSheet.absoluteFill, { alignItems: 'center', justifyContent: 'center', opacity: 0.16 + fire * 0.12, overflow: 'hidden' }]} pointerEvents="none">
+    <View style={[StyleSheet.absoluteFill, { alignItems: 'center', justifyContent: 'center', opacity: sealOpacity(fire, strong), overflow: 'hidden' }]} pointerEvents="none">
       {/* The seal: its outer ring spans about 85% of the shorter side, the coordinator's twelve sigil slots sit either side. */}
       <Seal size={Math.round(Math.min(width, height) * 1.5)} activity={activity} core={!!core} nodes={hot} />
     </View>

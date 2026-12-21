@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   LIVE_MS, MAX_NODES, DIM, EMBER_N, SLOTS, sigilGlyph, power, stepPower, flickerOdds, flickerRoll, calmLevel,
-  FINAL0, finalStep, ringRates, sparkPlan, emberPlan, coreNodes, coreOf, sealCountParam,
+  FINAL0, finalStep, ringRates, sparkPlan, emberPlan, coreNodes, coreOf, sealCountParam, sealOpacity,
 } from './power.ts';
 
 const near = (a, b, eps = 1e-9) => assert.ok(Math.abs(a - b) < eps, `${a} !~ ${b}`);
@@ -204,4 +204,13 @@ test('coreOf passes the core\'s coordinators to coreNodes', () => {
   const b = { address: 'x', status: 'connected', kind: 'sigil', info: { fw: 'umbravox/2' }, cluster: { role: 'core' },
     cnodes: { B: { id: 'B', rx: 0, lastAt: now, via: 'C0' } }, ccoords: { C0: { id: 'C0', nodes: 1, rx: 30, lastAt: now } } };
   assert.equal(coreOf([b], now).nodes[0].rx, 30);
+});
+
+test('sealOpacity: faint behind most pages, stronger behind the drive pages', () => {
+  assert.equal(sealOpacity(0, false), 0.16);
+  assert.equal(sealOpacity(1, false), 0.28);
+  assert.equal(sealOpacity(0, true), 0.6);
+  assert.ok(Math.abs(sealOpacity(1, true) - 0.9) < 1e-9);
+  assert.ok(Math.abs(sealOpacity(5, true) - 0.9) < 1e-9);    // heat past full does not overshoot
+  assert.equal(sealOpacity(-1, false), 0.16);
 });

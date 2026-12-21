@@ -666,7 +666,7 @@ export function Hud() {
     <View style={[h.fill, { backgroundColor: t.bg }]}>
       {/* The theme's background (stock: the Baph0Mau5 art, regraded for the 2026-12-09 redesign).
           Inside a section it steps back behind the pages; home shows it whole. */}
-      <Backdrop veiled={!showHome} />
+      <Backdrop veiled={!showHome} strong={!showHome && sec === 'drive'} />
 
       {/* top bar */}
       {compact ? (

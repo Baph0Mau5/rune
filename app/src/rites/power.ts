@@ -127,6 +127,13 @@ export function coreNodes(cnodes: Record<string, CNode> | undefined, now: number
     .map((n) => ({ key: n.id, live: now - n.lastAt < LIVE_MS, flareAt: n.lastAt, rx: rxOf(n) }));
 }
 
+/** How strongly the background seal shows: faint behind most pages (16% at rest, 28% with the nodes running hot),
+ *  stronger behind the drive pages, where it is the backdrop to the drive itself (60% to 90%). */
+export function sealOpacity(fire: number, strong: boolean): number {
+  const f = clamp(fire, 0, 1);
+  return strong ? 0.6 + f * 0.3 : 0.16 + f * 0.12;
+}
+
 export type CoreBoard = {
   address: string; status: string; name?: string; kind?: string; info?: { fw?: string }; cluster?: { role: string };
   cnodes?: Record<string, CNode>; ccoords?: Record<string, CCoord>; rate?: { wifi: number; ble: number }; run?: boolean;
