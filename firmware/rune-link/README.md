@@ -20,6 +20,14 @@ Output: `build/<board>/rune-link.bin`, with the bootloader, partition table and 
 
 ## Flash
 
+The easy way: Rune's Flasher page (Flasher > Flash a board, pick Rune Link) or the public web
+flasher at https://baph0mau5.github.io/sigil-flasher/ in Chrome, Edge or Brave. Both detect the
+dongle, back it up, flash Rune Link alone or the T-Dongle bundle, and keep its pairings when it
+already runs Rune Link or Sigil. Every Rune release builds the images (`scripts/build-runelink.sh`,
+attached as `rune-link-firmware.zip`); sigil-sense's `flasher/publish.sh` puts them on the site.
+
+From a checkout:
+
 ```
 ./flash.sh lilygo-t-dongle-c5 /dev/ttyACM0
 ```

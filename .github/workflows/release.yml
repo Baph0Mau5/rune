@@ -1,4 +1,4 @@
-# Build Rune for every Linux download and Windows, and publish a GitHub release.
+# Build Rune for every Linux download and Windows, plus the Rune Link firmware, and publish a GitHub release.
 # Runs when a version tag is pushed (git tag v1.2.0 && git push origin v1.2.0), or by hand from the
 # Actions tab (then it builds the tag you pick, or a test build without publishing).
 name: Release
@@ -37,6 +37,21 @@ jobs:
           path: adsb/
           retention-days: 1
 
+  # Rune Link firmware for every dongle and the T-Dongle bundles, packaged for the Sigil flasher
+  # (sigil-sense's flasher/publish.sh puts it on the public flasher site, which Rune's flasher reads).
+  runelink:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build Rune Link (ESP-IDF v5.5.6)
+        run: docker run --rm -v "$PWD":/w -w /w espressif/idf:v5.5.6 bash scripts/build-runelink.sh firmware-out
+      - uses: actions/upload-artifact@v7
+        with:
+          name: runelink
+          path: firmware-out/rune-link-firmware.zip
+          retention-days: 1
+
   # Windows (x64): the installer and the portable exe. Built on Windows: on Linux, electron-builder
   # needs Wine for the installer.
   windows:
@@ -66,7 +81,7 @@ jobs:
           retention-days: 1
 
   linux:
-    needs: [adsb, windows]
+    needs: [adsb, windows, runelink]
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
@@ -75,6 +90,10 @@ jobs:
         with:
           pattern: adsb-*
           merge-multiple: true
+          path: release/
+      - uses: actions/download-artifact@v8
+        with:
+          name: runelink
           path: release/
       - uses: actions/setup-node@v7
         with:

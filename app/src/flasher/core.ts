@@ -6,10 +6,23 @@ export const MANIFEST_URL = FLASHER_SITE + 'firmware/manifest.json';
 export const fileUrl = (path: string) => FLASHER_SITE + 'firmware/' + path;
 
 export type FwFile = { address: number; path: string; sha256: string };
+/** What a manifest entry flashes: sigil-sense (entries without `firmware`) or Rune Link. */
+export type Firmware = 'sigil-sense' | 'rune-link';
 export type Board = {
   id: string; name: string; chip: string; console: 'uart' | 'usbjtag' | string; untested?: boolean;
   screen?: boolean; sd?: boolean; gps?: boolean; band?: string; role?: string; notes?: string; files: FwFile[];
+  // Rune Link entries (scripts/package-runelink.py in the Rune repo): the board name the firmware
+  // reports in its hello, the sigil-sense board IDs of the same hardware, the T-Dongle bundle
+  // (Rune Link + sigil-sense, switchable), the flash it needs and its own version.
+  firmware?: Firmware; link?: string; hardware?: string[]; bundle?: boolean; minFlash?: number; version?: string;
 };
+export const fwOf = (b: Board): Firmware => b.firmware ?? 'sigil-sense';
+export const FIRMWARE_NAME: Record<Firmware, string> = { 'sigil-sense': 'Sigil', 'rune-link': 'Rune Link' };
+/** The firmware the manifest has for this chip, Sigil first. */
+export const firmwaresFor = (boards: Board[], chip?: string): Firmware[] =>
+  (['sigil-sense', 'rune-link'] as Firmware[]).filter((f) => boards.some((b) => b.chip === chip && fwOf(b) === f));
+/** Flash the image needs: 16 MB for the T-Dongle bundle, 4 MB otherwise. */
+export const needFlash = (b: Board) => b.minFlash ?? 4 * 1024 * 1024;
 export type Manifest = { version: string; built?: string; boards: Board[] };
 
 export async function fetchManifest(): Promise<Manifest> {
@@ -45,9 +58,11 @@ export const HINTS: Hint[] = [
 ];
 
 export type SigilInfo = { t: 'info'; board: string; id?: string; fw?: string };
+/** A Rune Link's answer to {"c":"hello"}: `@L {"t":"hello","fw":"rune-link","board":...}`. */
+export type LinkHello = { t: 'hello'; fw: 'rune-link'; board: string; ver?: string; bundle?: boolean; mac?: string };
 export type Detected = {
   usbVendorId?: number; usbProductId?: number;
-  sigil: SigilInfo | null; hints: Hint[];
+  sigil: SigilInfo | null; hints: Hint[]; link?: LinkHello | null;
   chipName?: string; chip?: string; desc?: string; mac?: string; flashSize?: string; flashBytes?: number;
 };
 
@@ -62,17 +77,47 @@ export function findSigilInfo(text: string): SigilInfo | null {
   return found;
 }
 
+/** Pull a Rune Link's hello out of what the board printed. */
+export function findLinkHello(text: string): LinkHello | null {
+  let found: LinkHello | null = null;
+  for (const line of text.split(/\r?\n/)) {
+    const m = line.match(/@L (\{.*\})/);
+    if (!m) continue;
+    try { const j = JSON.parse(m[1]); if (j.t === 'hello' && j.fw === 'rune-link' && j.board) found = j; } catch { /* partial line */ }
+  }
+  return found;
+}
+
+/** What the board runs now, in a few words. */
+export function runningNow(det: Detected): string {
+  if (det.link) return `Rune Link ${det.link.ver ?? ''}${det.link.bundle ? ' (bundle with Sigil)' : ''}`.replace(/ +/g, ' ').trim();
+  if (det.sigil) return `Sigil (${det.sigil.board})`;
+  return det.hints[0] ? det.hints[0].why.replace(/^It is running /, '').replace(/^Its firmware mentions /, '') : 'unknown';
+}
+/** Its saved settings (nvs) stay when it already runs Sigil or Rune Link: they share that area. */
+export const keepsSettings = (det: Detected) => !!(det.sigil || det.link);
+/** Which firmware to offer first: Rune Link for a board that already runs it. */
+export const defaultFirmware = (det: Detected, have: Firmware[]): Firmware =>
+  det.link && have.includes('rune-link') ? 'rune-link' : have[0] ?? 'sigil-sense';
+
 export type Ranked = { b: Board; score: number; why: string[] };
-export function rank(boards: Board[], det: Detected): Ranked[] {
+export function rank(boards: Board[], det: Detected, fw: Firmware = 'sigil-sense'): Ranked[] {
   const usb = det.usbVendorId === 0x303a ? 'usbjtag' : 'uart';
-  return boards.filter((b) => b.chip === det.chip).map((b) => {
+  return boards.filter((b) => b.chip === det.chip && fwOf(b) === fw).map((b) => {
     let score = 0;
     const why: string[] = [];
+    const same = [b.id, ...(b.hardware ?? [])];
     if (det.sigil && det.sigil.board === b.id) { score += 100; why.push('Its Sigil firmware says it is this board'); }
-    for (const h of det.hints) if (h.boards.includes(b.id)) { score += h.weight || 30; why.push(h.why); }
+    else if (det.sigil && same.includes(det.sigil.board)) { score += 80; why.push(`Its Sigil firmware says it is "${det.sigil.board}"`); }
+    if (det.link && b.link && det.link.board === b.link) {
+      score += 100; why.push('Its Rune Link firmware says it is this board');
+      if (!!det.link.bundle === !!b.bundle) { score += 20; why.push(b.bundle ? 'It runs the bundle now' : 'It runs Rune Link alone now'); }
+    }
+    for (const h of det.hints) if (h.boards.some((x) => same.includes(x))) { score += h.weight || 30; why.push(h.why); }
     if (b.console === usb) score += 10;
     else { score -= 20; why.push(usb === 'usbjtag' ? 'It is on native USB; this board usually has a USB-serial chip' : 'It has a USB-serial chip; this board usually uses native USB'); }
     if (/generic|devkit/.test(b.id)) score -= 5;
+    if (det.flashBytes && det.flashBytes < needFlash(b)) { score -= 50; why.push(`Too little flash (${det.flashSize}) for it`); }
     return { b, score, why };
   }).sort((x, y) => y.score - x.score || x.b.name.localeCompare(y.b.name));
 }
@@ -80,14 +125,22 @@ export const bestMatch = (list: Ranked[]) => (list[0] && list[0].score >= 30 ? l
 
 export function warnings(det: Detected, b: Board): string[] {
   const w: string[] = [];
-  if (det.sigil && det.sigil.board !== b.id) w.push(`Its current Sigil firmware says it is "${det.sigil.board}", not this board.`);
+  if (det.sigil && ![b.id, ...(b.hardware ?? [])].includes(det.sigil.board)) w.push(`Its current Sigil firmware says it is "${det.sigil.board}", not this board.`);
+  if (det.link && b.link && det.link.board !== b.link) w.push(`Its current Rune Link firmware says it is "${det.link.board}", not this board.`);
   if (b.untested) w.push('This board profile has not been tested on real hardware yet. Please report what works and what does not.');
   if (/awok-dual/.test(b.id)) w.push('This board has two chips on two USB ports. Flash this one, then plug into the other port and run the flasher again.');
-  if (det.flashBytes && det.flashBytes < 4 * 1024 * 1024) w.push(`This chip has only ${det.flashSize} of flash; Sigil needs 4 MB.`);
+  if (det.flashBytes && det.flashBytes < needFlash(b)) w.push(`This chip has only ${det.flashSize} of flash; ${b.bundle ? 'the bundle' : FIRMWARE_NAME[fwOf(b)]} needs ${needFlash(b) / 1048576} MB.`);
+  if (det.link?.bundle && !b.bundle) w.push(`It runs the T-Dongle bundle now. ${fwOf(b) === 'rune-link' ? 'Rune Link alone' : 'Sigil alone'} replaces it, so it can no longer switch between Rune Link and Sigil. Its pairings stay.`);
+  if (det.sigil && fwOf(b) === 'rune-link') w.push(b.bundle ? 'It starts as a Rune Link; Rune switches it back to Sigil from the Rune Link page.' : 'Sigil is replaced: it becomes a Rune Link and stops wardriving on its own.');
   return w;
 }
 
+/** Whether this board can take this image at all (flash size). */
+export const tooSmall = (det: Detected | null, b: Board | null) =>
+  !!(det?.flashBytes && det.flashBytes < (b ? needFlash(b) : 4 * 1024 * 1024));
+
 export function boardTraits(b: Board): string {
+  if (fwOf(b) === 'rune-link') return [`Rune Link ${b.version ?? ''}`.trim(), b.bundle ? 'switchable to Sigil' : 'Rune Link only', b.screen ? 'screen' : null].filter(Boolean).join(' · ');
   return [b.screen ? 'screen' : 'no screen', b.sd ? 'SD card' : null, b.gps ? 'GPS' : null,
     `starts as ${b.role === 'off' || !b.role ? 'standalone' : b.role}`].filter(Boolean).join(' · ');
 }

@@ -3,10 +3,13 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Bar, Body, Check, Heading, HudButton, Leader, Panel, Rule, Tag, useDense } from '../hudkit';
 import { MONO, MONO_MED, useTheme } from '../ui';
-import { BRIDGE, FLASHER_SITE, OTHER_FIRMWARE, Board, backupMeta, bestMatch, boardTraits, hex4, rank, warnings } from './core';
+import {
+  BRIDGE, FIRMWARE_NAME, FLASHER_SITE, OTHER_FIRMWARE, Board, backupMeta, bestMatch, boardTraits, firmwaresFor, fwOf, hex4,
+  keepsSettings, rank, runningNow, tooSmall as tooSmallFor, warnings,
+} from './core';
 import {
   BackupFile, FLASH_SUPPORTED, FlashState, Step, choose, connect, files, flash, getFlash, loadManifest,
-  pickPort, reset, restore, setBackup, setConfirmed, startRestore, subscribeFlash,
+  pickPort, reset, restore, setBackup, setConfirmed, setFirmware, startRestore, subscribeFlash,
 } from './session';
 import { mac } from '../privacy';
 
@@ -74,7 +77,7 @@ function DetectedBlock({ s }: { s: FlashState }) {
       <Leader label="MAC" value={s.det.mac ? mac(s.det.mac) : '—'} />
       <Leader label="Flash" value={s.det.flashSize || 'unknown'} />
       <Leader label="USB" value={BRIDGE[s.det.usbVendorId ?? -1] || hex4(s.det.usbVendorId)} />
-      <Leader label="Running now" value={s.det.sigil ? `Sigil (${s.det.sigil.board})` : s.det.hints[0] ? s.det.hints[0].why.replace(/^It is running /, '').replace(/^Its firmware mentions /, '') : 'unknown'} />
+      <Leader label="Running now" value={runningNow(s.det)} />
     </View>
   );
 }
@@ -128,7 +131,8 @@ export function FlashView() {
   const s = useFlash();
   const [showAll, setShowAll] = useState(false);
 
-  const ranked = useMemo(() => (s.manifest && s.det?.chip ? rank(s.manifest.boards, s.det) : []), [s.manifest, s.det]);
+  const ranked = useMemo(() => (s.manifest && s.det?.chip ? rank(s.manifest.boards, s.det, s.firmware) : []), [s.manifest, s.det, s.firmware]);
+  const firmwares = useMemo(() => (s.manifest && s.det?.chip ? firmwaresFor(s.manifest.boards, s.det.chip) : []), [s.manifest, s.det]);
   const best = bestMatch(ranked);
   const shown = showAll ? ranked : ranked.filter((r) => r.score > 0).slice(0, 6);
   const list = shown.length ? shown : ranked;
@@ -136,7 +140,7 @@ export function FlashView() {
   // Pre-select the best match once the chip is read.
   useEffect(() => {
     if (s.step === 'choose' && !s.choice && best) choose(ranked.find((r) => r.b.id === best)!.b);
-  }, [s.step, best]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [s.step, best, s.firmware]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (!FLASH_SUPPORTED) {
     return (
@@ -157,7 +161,9 @@ export function FlashView() {
     );
   }
 
-  const tooSmall = !!(s.det?.flashBytes && s.det.flashBytes < 4 * 1024 * 1024);
+  const tooSmall = tooSmallFor(s.det, s.choice);
+  const rl = !!s.choice && fwOf(s.choice) === 'rune-link';
+  const keep = !!s.det && keepsSettings(s.det);
   const warn = s.choice && s.det ? warnings(s.det, s.choice) : [];
   const locked = s.step === 'flash' || s.step === 'done';
 
@@ -181,6 +187,21 @@ export function FlashView() {
       <PortPicker s={s} />
       <DetectedBlock s={s} />
 
+      {(s.step === 'choose' || locked) && firmwares.length > 1 ? (
+        <View style={{ gap: 8 }}>
+          <Rule />
+          <Text style={[v.sub, { color: t.acc2 }]}>WHAT GOES ON IT?</Text>
+          <View style={v.row}>
+            {firmwares.map((f) => (
+              <HudButton key={f} primary={s.firmware === f} label={FIRMWARE_NAME[f]} onPress={() => setFirmware(f)} disabled={locked && s.firmware !== f} />
+            ))}
+          </View>
+          <Body mute small>{s.firmware === 'rune-link'
+            ? 'Rune Link: the USB dongle that holds your boards\' Bluetooth links for Rune and raises the phone hotspot. The T-Dongle bundle also carries Sigil, and Rune switches between the two.'
+            : 'Sigil (sigil-sense): the passive wardriving firmware.'}</Body>
+        </View>
+      ) : null}
+
       {(s.step === 'choose' || locked) && ranked.length ? (
         <View style={{ gap: 8 }}>
           <Rule />
@@ -203,7 +224,7 @@ export function FlashView() {
               </Pressable>
             );
           })}
-          {!locked ? <Check checked={showAll} onChange={setShowAll} label={`Show every ${s.det?.chipName} board (${ranked.length})`} /> : null}
+          {!locked ? <Check checked={showAll} onChange={setShowAll} label={`Show every ${s.det?.chipName} board${s.firmware === 'rune-link' ? ' for Rune Link' : ''} (${ranked.length})`} /> : null}
         </View>
       ) : null}
 
@@ -213,9 +234,11 @@ export function FlashView() {
           <Text style={[v.sub, { color: t.acc2 }]}>CONFIRM</Text>
           {warn.map((w) => <View key={w} style={[v.warn, { borderLeftColor: t.bad }]}><Body>{w}</Body></View>)}
           <Leader label="Board" value={s.choice.name} />
-          <Leader label="Firmware" value={`Sigil v${s.manifest?.version ?? '?'}`} />
-          <Leader label="Settings" value={s.det?.sigil ? 'kept' : 'cleared'} />
-          <Body mute small>{s.det?.sigil ? 'It already runs Sigil, so its role, band and pairings stay.' : 'The old firmware\'s saved data would confuse Sigil, so it is cleared.'}</Body>
+          <Leader label="Firmware" value={rl ? `Rune Link ${s.choice.version ?? '?'}` : `Sigil v${s.manifest?.version ?? '?'}`} />
+          <Leader label="Settings" value={keep ? 'kept' : 'cleared'} />
+          <Body mute small>{keep
+            ? `It already runs ${s.det?.link ? 'Rune Link' : 'Sigil'}, so its settings and Bluetooth pairings stay.`
+            : `The old firmware's saved data would confuse ${rl ? 'Rune Link' : 'Sigil'}, so it is cleared.`}</Body>
           <Check checked={s.backup} onChange={setBackup} label="Back up the current firmware first (recommended; it is the only way back)" />
           <Check checked={s.confirmed} onChange={setConfirmed} label={`I checked: this board is the ${s.choice.name}`} disabled={tooSmall} />
           <View style={v.row}>
@@ -343,9 +366,11 @@ export function ReleasesView() {
   const m = s.manifest;
   const byChip = useMemo(() => {
     const g: Record<string, Board[]> = {};
-    for (const b of m?.boards ?? []) (g[b.chip] ||= []).push(b);
-    return Object.entries(g);
+    for (const b of m?.boards ?? []) if (fwOf(b) === 'sigil-sense') (g[b.chip.toUpperCase().replace('ESP32', 'ESP32-').replace(/-$/, '')] ||= []).push(b);
+    const links = (m?.boards ?? []).filter((b) => fwOf(b) === 'rune-link');
+    return [...Object.entries(g), ...(links.length ? [[`RUNE LINK v${links.find((b) => !b.bundle)?.version ?? links[0].version ?? '?'}`, links] as [string, Board[]]] : [])];
   }, [m]);
+  const sigilCount = (m?.boards ?? []).filter((b) => fwOf(b) === 'sigil-sense').length;
   return (
     <Panel>
       <Heading>RELEASES</Heading>
@@ -353,11 +378,12 @@ export function ReleasesView() {
         <>
           <Leader label="Version" value={`v${m.version}`} />
           {m.built ? <Leader label="Built" value={new Date(m.built).toLocaleString()} /> : null}
-          <Leader label="Board profiles" value={String(m.boards.length)} />
+          <Leader label="Board profiles" value={String(sigilCount)} />
+          {m.boards.length > sigilCount ? <Leader label="Rune Link boards" value={String(m.boards.length - sigilCount)} /> : null}
           {byChip.map(([chip, boards]) => (
             <View key={chip} style={{ gap: 6 }}>
               <Rule />
-              <Text style={[v.sub, { color: t.acc2 }]}>{chip.toUpperCase().replace('ESP32', 'ESP32-').replace(/-$/, '')}</Text>
+              <Text style={[v.sub, { color: t.acc2 }]}>{chip}</Text>
               <View style={dense ? v.grid : { gap: 6 }}>
                 {boards.map((b) => (
                   <View key={b.id} style={[{ gap: 1 }, dense && v.gridCell]}>

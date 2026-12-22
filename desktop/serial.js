@@ -50,6 +50,9 @@ const ignored = new Map();
 const devIno = (name) => { if (WIN) return comOf.get(name) ?? null; try { return fs.statSync(path.join(BY_ID, name)).ino; } catch { return null; } };
 const ignore = (name) => ignored.set(name, devIno(name));
 let timer = null;
+// The flasher has the USB ports (Web Serial): keep none open and open none until it lets go.
+// Opening a T-Dongle's port here while esptool talks to it takes the port away from the flasher.
+let held = false;
 
 const addrOf = (name) => `usb:${name}`;
 const setState = (address, state, extra = {}) => send({ type: 'state', address, state, kind: 'usb', ...extra });
@@ -337,10 +340,12 @@ async function poll() {
   const present = new Set(names);
   for (const [address, p] of ports) if (!present.has(p.name)) close(address, 'off');   // unplugged
   for (const [n, ino] of [...ignored]) if (!present.has(n) || devIno(n) !== ino) ignored.delete(n);
+  if (held) return;
   for (const n of names) if (AUTO.test(n) && !ignored.has(n) && !ports.has(addrOf(n))) open(n);
 }
 
 function start() {
+  held = false;   // the page (re)loaded: no flasher holds the ports any more
   if (!timer) { timer = setInterval(() => { poll().catch(() => {}); }, 2000); }
   poll().catch(() => {});
   // The page may have (re)loaded: tell it about boards already open.
@@ -371,4 +376,11 @@ function reprobe(address, ms = 1500) {
   setTimeout(() => { const p = ports.get(address); if (p) close(address, 'off', true); ignored.delete(String(address).replace(/^usb:/, '')); }, ms);
 }
 
-module.exports = { setup, start, write, close, connect, disconnect, isUsb, reprobe };
+/** The flasher takes the USB ports (on) or gives them back (off). */
+function hold(on) {
+  held = !!on;
+  if (held) for (const address of [...ports.keys()]) close(address, 'off', true);
+  else poll().catch(() => {});
+}
+
+module.exports = { setup, start, write, close, connect, disconnect, isUsb, reprobe, hold };

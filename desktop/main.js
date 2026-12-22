@@ -126,6 +126,8 @@ async function createWindow() {
       portId: p.portId, portName: p.portName, displayName: p.displayName, vendorId: p.vendorId, productId: p.productId,
     })));
   });
+  // The flasher is using a USB port: serial.js lets go of the boards it auto-opens until it is done.
+  ipcMain.handle('serial-hold', (e, on) => { if (!ownFrame(e)) return false; serial.hold(!!on); return true; });
   ipcMain.on('serial-choose', (e, id) => { if (!ownFrame(e)) return; if (pending) { pending(String(id ?? '')); pending = null; } });
 
   // Flasher backups: written to ~/Documents/Rune/backups (names cleaned, no paths from the page).

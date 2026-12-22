@@ -8,6 +8,7 @@ contextBridge.exposeInMainWorld('sigilDesktop', {
     return () => ipcRenderer.removeListener('serial-ports', h);
   },
   chooseSerialPort(id) { ipcRenderer.send('serial-choose', String(id || '')); },
+  holdSerial(on) { return ipcRenderer.invoke('serial-hold', !!on); },
 });
 
 // Rune desktop file helpers (flasher backups).

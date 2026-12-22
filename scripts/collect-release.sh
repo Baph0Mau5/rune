@@ -38,7 +38,7 @@ WPORT=$(ls "$SRC"/*-portable-x64.exe 2>/dev/null | head -1 || true)
 [ -n "$WPORT" ] && cp "$WPORT" "$OUT/Rune-windows-x64-portable.exe"
 chmod +x "$OUT"/*.AppImage
 cp setup/install.sh setup/install-adsb.sh setup/linux/70-rune-serial.rules setup/steamdeck/install-steamdeck.sh "$OUT/"
-(cd "$OUT" && sha256sum Rune-* install.sh install-adsb.sh install-steamdeck.sh 70-rune-serial.rules > SHA256SUMS.txt)
+(cd "$OUT" && sha256sum Rune-* install.sh install-adsb.sh install-steamdeck.sh 70-rune-serial.rules $(ls rune-link-firmware.zip 2>/dev/null) > SHA256SUMS.txt)
 
 # Steam Deck: one zip with everything, so nobody needs a terminal or a GitHub login on the Deck.
 # Unzip, double-click "Install Rune". Its own SHA256SUMS.txt checks the AppImage inside.

@@ -132,9 +132,9 @@ export const SECTIONS: Section[] = [
     { id: 'levels', label: 'Levels', text: 'How XP is earned (Avicide most of all) and what each level unlocks.' },
     { id: 'unlocks', label: 'Unlocks', text: 'Dress each board: the finishes your level has unlocked, or your own photos.' },
   ] },
-  { id: 'flasher', tab: 'Flasher', line: 'Sigil firmware', text: 'Flash the latest Sigil firmware.', pages: [
-    overview('Reads the newest release from the public flasher site. Detect the board, confirm, back up, flash, verify.'),
-    { id: 'flash', label: 'Flash a board', text: 'Plug a board in: detect, confirm, back up, flash, verify.' },
+  { id: 'flasher', tab: 'Flasher', line: 'Sigil + Rune Link', text: 'Flash the latest Sigil or Rune Link firmware.', pages: [
+    overview('Reads the newest release from the public flasher site: Sigil for every board, Rune Link for the dongles. Detect the board, confirm, back up, flash, verify.'),
+    { id: 'flash', label: 'Flash a board', text: 'Plug a board or dongle in: detect, pick Sigil or Rune Link, confirm, back up, flash, verify.' },
     { id: 'ota', label: 'Over the air', text: 'Update sigil-sense boards without plugging them in: over Bluetooth or Wi-Fi.' },
     { id: 'backups', label: 'Backups', text: 'Firmware read off boards before flashing.' },
     { id: 'releases', label: 'Releases', text: 'What the public flasher site offers.' },

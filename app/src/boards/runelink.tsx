@@ -10,6 +10,7 @@ import { capacityText, deviceName, prettyBoard } from './names';
 import type { BoardLive, RuneLinkDongle } from './types';
 import { useLink } from './views';
 import { mac, macTail } from '../privacy';
+import { goTo } from '../nav';
 
 // Devices Rune Link is built for (sigil-sense firmware/rune-link/build.sh), and whether the T-Dongle
 // bundle (Rune Link + sigil-sense, switchable) exists for them.
@@ -85,7 +86,7 @@ function DongleCard({ d, all, boards, armed, press, onError }: {
           <HudButton label={armed === `node:${d.port}` ? 'Press again to switch' : 'Switch to sigil-sense node'} onPress={() => press(`node:${d.port}`, toNode)} />
           <Body mute small>{held.length ? `Its ${held.length} board${held.length === 1 ? '' : 's'} move to another Rune Link if one has room, otherwise to this computer's Bluetooth. ` : ''}It restarts as a sigil-sense node and shows up in the boards above; switch it back below.</Body>
         </View>
-      ) : <Body mute small>This dongle runs Rune Link only. Flash the T-Dongle bundle to switch it between Rune Link and sigil-sense.</Body>}
+      ) : <View style={{ gap: 6 }}><Body mute small>This dongle runs Rune Link only. Flash the T-Dongle bundle to switch it between Rune Link and sigil-sense.</Body><View style={{ flexDirection: 'row' }}><HudButton label="Flasher" trailing="→" onPress={() => goTo('flasher', 'flash')} /></View></View>}
     </View>
   );
 }
@@ -148,7 +149,7 @@ export function RuneLinkView() {
                     <HudButton label={armed === `link:${b.address}` ? 'Press again to switch' : 'Switch to Rune Link'} onPress={() => press(`link:${b.address}`, () => sendTo(b.address, 'mode link'))} />
                     <Body mute small>{usb ? 'It restarts as a Rune Link and takes board links here.' : 'It restarts as a Rune Link. Plug it into this computer by USB to use it here.'}</Body>
                   </>
-                ) : <Body mute small>Its firmware is sigil-sense alone. Flash the T-Dongle bundle to switch it to Rune Link.</Body>}
+                ) : <View style={{ gap: 6 }}><Body mute small>Its firmware is sigil-sense alone. Flash the T-Dongle bundle to switch it to Rune Link.</Body><View style={{ flexDirection: 'row' }}><HudButton label="Flasher" trailing="→" onPress={() => goTo('flasher', 'flash')} /></View></View>}
               </View>
             );
           })}
