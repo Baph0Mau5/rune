@@ -23,6 +23,7 @@ const gpsdBridge = (): GpsdBridge | undefined => (typeof window !== 'undefined' 
 let state: LinkState = { supported: !!bridge(), scanning: false, found: [], boards: {}, passkeyFor: null, error: undefined };
 const listeners = new Set<(s: LinkState) => void>();
 function set(p: Partial<LinkState>) {
+  const prev = state;
   state = { ...state, ...p };
   // The Rune Link dongle's own USB port is the relay, not a board: never keep a card for it
   // (a "Board on USB" saved before it was recognised would otherwise sit at "connecting").
@@ -31,12 +32,23 @@ function set(p: Partial<LinkState>) {
   // Boards stream stats and sightings many times a second, and every listener (most of the HUD)
   // re-renders on each call. getLink() is current at once; listeners hear at most 5 times a second.
   // Nothing subscribed needs every step: they all compare with what they saw last.
+  // A change of shape (a board added, removed or changing status, this PC's GPS appearing or going)
+  // goes out at once, so pages never pair a fresh bestFix() with a snapshot that lacks its source.
+  if (shapeChanged(prev, state)) { flushLink(); return; }
   if (!emitQueued) { emitQueued = true; setTimeout(flushLink, EMIT_MS); }
+}
+function shapeChanged(a: LinkState, b: LinkState) {
+  if (!!a.local !== !!b.local || a.local?.status !== b.local?.status) return true;
+  if (a.boards === b.boards) return false;
+  const ka = Object.keys(a.boards), kb = Object.keys(b.boards);
+  if (ka.length !== kb.length) return true;
+  for (const k of kb) { const x = a.boards[k]; if (!x || x.status !== b.boards[k].status) return true; }
+  return false;
 }
 const EMIT_MS = 200;
 let emitQueued = false;
 function flushLink() {
-  emitQueued = false;
+  emitQueued = false;   // a pending timer then finds nothing new and just repeats the same state
   listeners.forEach((l) => l(state)); syncParking();
 }
 

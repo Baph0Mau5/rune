@@ -74,7 +74,7 @@ import type { Radios } from './radios/views';
 import type { LoraState } from './lora/store';
 import { blurFocused, enterZone, focusIn, keyAction, moveInZone, PadAction, pressFocused, scrollUnderPointer, watchGamepads } from './keypad';
 import { getSubGhz } from './subghz/store';
-import { bestFix, connected, LOCAL_GPS_NAME } from './boards/link';
+import { bestFix, connected, getLink, LOCAL_GPS_NAME } from './boards/link';
 import type { LinkState } from './boards/link';
 import { mac } from './privacy';
 
@@ -204,7 +204,8 @@ function statusRows(id: SectionId, f: FlashState, l: LinkState, lr: LoraState, r
 /** One GPS readout for the header, the session block and the GPS status rows. */
 export function gpsSummary(l: LinkState) {
   const fix = bestFix();
-  const g = l.local;
+  // bestFix() reads the live link state; l is the last snapshot a listener got (up to 200 ms older).
+  const g = getLink().local ?? l.local;
   const sats = g && g.used != null ? `${g.used}${g.seen != null ? `/${g.seen}` : ''} sats` : null;
   const mine = !!fix && fix.from === LOCAL_GPS_NAME;
   const here = `this PC · ${(g?.device ?? 'gpsd').replace(/^\/dev\//, '')}`;
