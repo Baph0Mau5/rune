@@ -5,23 +5,24 @@
 export type FeedAp = { bssid: string; ssid: string; ch: number; rssi: number; auth: string; from: string; first: number; last: number; hits: number };
 export type FeedState = { aps: FeedAp[]; total: number; version: number };
 
-const MAX = 400;
+const MAX = 400;      // remembered for dedup and "newest" order
+const SHOW = 120;     // rows on screen: the window shows about 8, nobody scrolls back hundreds live
 const byBssid = new Map<string, FeedAp>();
 let state: FeedState = { aps: [], total: 0, version: 0 };
 const listeners = new Set<(s: FeedState) => void>();
 let queued = false;
 
-// Several APs can arrive in one burst: rebuild the list at most 4 times a second.
+// Hundreds of APs a minute on a busy drive: rebuild the list at most once a second.
 function publish() {
   if (queued) return;
   queued = true;
   setTimeout(() => {
     queued = false;
-    const aps = [...byBssid.values()].sort((a, b) => b.last - a.last).slice(0, MAX);
+    const aps = [...byBssid.values()].sort((a, b) => b.last - a.last).slice(0, SHOW);
     if (byBssid.size > MAX * 2) for (const a of [...byBssid.values()].sort((x, y) => x.last - y.last).slice(0, byBssid.size - MAX)) byBssid.delete(a.bssid);
     state = { aps, total: state.total, version: state.version + 1 };
     listeners.forEach((l) => l(state));
-  }, 250);
+  }, 1000);
 }
 
 export const getFeed = () => state;

@@ -72,9 +72,19 @@ export function startTrack() {
 
 export function addCapturePoint(p: Omit<CapturePoint, 'at'>) {
   if (!Number.isFinite(p.lat) || !Number.isFinite(p.lon) || (p.lat === 0 && p.lon === 0)) return;
-  state = { ...state, points: [...state.points, { ...p, at: Date.now() }].slice(-MAX_POINTS) };
+  // Batched: a busy drive logs many sightings a second, and each one used to copy the whole points
+  // list and redraw every map listening. Now one copy and one notify per half second.
+  pendingPts.push({ ...p, at: Date.now() });
+  if (!ptsQueued) { ptsQueued = true; setTimeout(flushPoints, 500); }
+}
+const pendingPts: CapturePoint[] = [];
+let ptsQueued = false;
+function flushPoints() {
+  ptsQueued = false;
+  if (!pendingPts.length) return;
+  state = { ...state, points: state.points.concat(pendingPts.splice(0)).slice(-MAX_POINTS) };
   notify();
 }
 
 // Clears the map only; the saved file carries on (a new one starts after a 30-minute gap).
-export function clearTrack() { state = { ...state, track: [], points: [] }; notify(); }
+export function clearTrack() { pendingPts.length = 0; state = { ...state, track: [], points: [] }; notify(); }

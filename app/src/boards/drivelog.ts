@@ -22,7 +22,10 @@ let drive: DriveInfo | null = null;
 let pending = '';
 let seen = new Map<string, { n: number; lat: number; lon: number }>();
 const listeners = new Set<(d: DriveInfo | null) => void>();
-const notify = () => listeners.forEach((l) => l(drive && { ...drive }));
+const notifyNow = () => listeners.forEach((l) => l(drive && { ...drive }));
+// Rows arrive many times a second on a busy drive: tell listeners at most twice a second.
+let notifyQueued = false;
+const notify = () => { if (notifyQueued) return; notifyQueued = true; setTimeout(() => { notifyQueued = false; notifyNow(); }, 500); };
 export function subscribeDrive(cb: (d: DriveInfo | null) => void) { listeners.add(cb); cb(drive && { ...drive }); return () => { listeners.delete(cb); }; }
 export const getDrive = () => drive;
 export const openDrives = () => files()?.openDrives();
@@ -45,7 +48,7 @@ export function beginDrive(owner = 'boards') {
 export function endDrive(owner = 'boards') {
   owners.delete(owner);
   if (!drive || owners.size) return;
-  flush().finally(() => { drive = null; notify(); });
+  flush().finally(() => { drive = null; notifyNow(); });
 }
 
 // Distance in metres (small-distance approximation is plenty for a 20 m rule).

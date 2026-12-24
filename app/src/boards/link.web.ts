@@ -28,6 +28,15 @@ function set(p: Partial<LinkState>) {
   // (a "Board on USB" saved before it was recognised would otherwise sit at "connecting").
   const lps = state.runeLink ? (state.runeLink.ports ?? (state.runeLink.port ? [state.runeLink.port] : [])) : [];
   if (lps.some((lp) => state.boards[lp])) { const rest = { ...state.boards }; for (const lp of lps) delete rest[lp]; state = { ...state, boards: rest }; }
+  // Boards stream stats and sightings many times a second, and every listener (most of the HUD)
+  // re-renders on each call. getLink() is current at once; listeners hear at most 5 times a second.
+  // Nothing subscribed needs every step: they all compare with what they saw last.
+  if (!emitQueued) { emitQueued = true; setTimeout(flushLink, EMIT_MS); }
+}
+const EMIT_MS = 200;
+let emitQueued = false;
+function flushLink() {
+  emitQueued = false;
   listeners.forEach((l) => l(state)); syncParking();
 }
 
