@@ -206,7 +206,7 @@ function setState(address, state, extra = {}) {
   // While a Rune Link holds the boards, this path's own links are only winding down (handToLink):
   // their last 'off' would land after the Link's 'connected' and mark a live board as off.
   if (runelink.active()) return;
-  send({ type: 'state', address, state, ...extra });
+  send({ type: 'state', address, state, ...(l && l.noApp && state !== 'connected' ? { hint: NOAPP } : {}), ...extra });
 }
 
 async function waitFor(fn, ms, what) {
@@ -225,6 +225,11 @@ async function connect(address) {
   loop(address, l);
 }
 
+// A Flipper counts only while its Sigil app answers (as in runelink.js): with the app closed its
+// stock Bluetooth still takes the link. Rune drops it and checks again every 2 minutes.
+const NOAPP_MS = 2 * 60 * 1000, NOAPP_WAIT = 6000;
+const NOAPP = 'The Flipper is in range, but its Sigil app is not running, so Rune leaves it alone and checks again every 2 minutes. Open Apps > GPIO > Sigil on the Flipper to use it.';
+
 // BlueZ errors that mean nothing answered (board switched off or out of range).
 const AWAY = /InProgress|In Progress|abort-by-local|page-timeout|Page Timeout|connection-timeout|Board not found|NotAvailable|Host is down|Software caused connection abort|Timed out waiting for the board's services/i;
 
@@ -235,9 +240,10 @@ async function loop(address, l) {
       await pauseScan();
       try { await linkUp(address, l); } finally { await resumeScan(); }
       tick();
-      tries = 0;
+      if (!l.noApp) tries = 0;
       await waitFor(async () => !l.want || l.state !== 'connected', 1e12, 'disconnect');
       clearInterval(l.poll); l.poll = null;
+      if (l.want && l.noApp && !l.heard) { setState(address, 'waiting'); await sleep(NOAPP_MS); continue; }
     } catch (e) {
       const msg = e.text || e.message || String(e);
       if (!l.want) break;
@@ -247,7 +253,8 @@ async function loop(address, l) {
       if (!auth && AWAY.test(msg)) {
         tries++;
         setState(address, 'waiting');
-        await sleep(tries < 3 ? 5000 : 20000);
+        // Off or away: try again soon at first, then less and less often (up to every 5 minutes).
+        await sleep(tries < 3 ? 5000 : Math.min(5 * 60 * 1000, 20000 * 2 ** (tries - 3)));
         continue;
       }
       const pairMsg = l.kind === 'flipper' ? 'Pairing failed. Enter the 6-digit code the Flipper shows, and keep its screen awake.' : 'Pairing was refused. Restart the board, then pair within 2 minutes of it powering on.';
@@ -328,8 +335,10 @@ async function linkUp(address, l) {
       if (!line) continue;
       if (biscuit && line.startsWith('TIME:REQUEST')) write(address, `TIME:SYNC:${isoLocal()}`);
       if (l.kind === 'biscuit') nodeLog('<', address, line);
+      const first = !l.heard;
       l.heard = true;
       send({ type: 'line', address, kind: l.kind, line });
+      if (first && flipper && l.state === 'connected') { l.noApp = false; setState(address, 'connected', { kind: l.kind }); }
     }
     if (l.buf.length > 8192) l.buf = '';
   });
@@ -338,8 +347,21 @@ async function linkUp(address, l) {
     if (iface === 'org.bluez.Device1' && changed.Connected && val(changed.Connected) === false && l.state === 'connected') setState(address, 'lost');
   });
   l.devProps = props;
+  l.heard = false;
   await l.evt.StartNotify();
-  setState(address, 'connected', { kind: l.kind });
+  if (flipper) {
+    // Shown as connecting until the Sigil app answers; let go if it does not (see NOAPP).
+    l.state = 'connected';
+    if (!runelink.active()) send({ type: 'state', address, state: 'connecting', kind: l.kind, ...(l.noApp ? { hint: NOAPP } : {}) });
+    const check = () => setTimeout(() => {
+      if (links.get(address) !== l || l.state !== 'connected' || l.heard) return;
+      if (passkeyWait && passkeyWait.address === address) return check();
+      l.noApp = true;
+      console.warn(`[ble] ${address} Flipper without its Sigil app: trying again in ${NOAPP_MS / 1000} s`);
+      dev.Disconnect().catch(() => {});
+    }, NOAPP_WAIT);
+    check();
+  } else setState(address, 'connected', { kind: l.kind });
   if (ghost) {
     // The board sends WD:CAPS once subscribed (and its access points about 3 s later): until then, its advertised name.
     send({ type: 'line', address, kind: 'biscuit', line: JSON.stringify({ t: 'binfo', model: name || 'GhostLink board', mfr: gl.maker(name), link: 'ghostlink' }) });
@@ -347,7 +369,6 @@ async function linkUp(address, l) {
   }
   if (!biscuit) {
     // A Flipper only bridges while its Sigil app is open; say so if nothing comes back.
-    if (flipper) setTimeout(() => { if (l.state === 'connected' && !l.heard) send({ type: 'state', address, state: 'connected', error: 'Connected to the Flipper, but its Sigil app did not answer. Open Apps > GPIO > Sigil on the Flipper; on a BFFB set the switch to C5.' }); }, 6000);
     for (const c of ['info', 'gps', 'batt', 'sd', 'cluster']) write(address, c);
     return;
   }

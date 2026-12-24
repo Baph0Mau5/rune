@@ -3,7 +3,7 @@
 // driven again turn white. Optional fog: 32 px tiles darken with distance from anything driven,
 // with a little jitter per tile so the edge breaks up like a mosaic.
 // Cells are kept in world pixels for the current zoom, so panning only redraws; the cells are
-// worked out again when the zoom or the route changes.
+// worked out again when the zoom or the route changes (appendRoute adds new points to them).
 import L from 'leaflet';
 
 const G = 16;          // heat cell, screen px
@@ -15,7 +15,7 @@ const JUMP_M = 2000;   // a gap longer than this between two fixes is not drawn 
 const LEVELS: [number, string, number][] = [[0.5, '#4A3AA8', 0.5], [1.2, '#7A5CE0', 0.7], [2.0, '#C8FF2E', 0.92], [4.5, '#F2F5EA', 0.95]];
 const FOG = '5,8,15';
 
-type Cache = { z: number; heat: Map<number, number>; near: Map<number, number> };
+type Cache = { z: number; heat: Map<number, number>; near: Map<number, number>; seen: Set<number> };
 
 const hash = (x: number, y: number) => { let h = (x * 374761393 + y * 668265263) | 0; h = (h ^ (h >>> 13)) * 1274126177; return ((h ^ (h >>> 16)) >>> 0) / 4294967295; };
 
@@ -32,6 +32,17 @@ export class MosaicRoute extends L.Layer {
   setRoute(ll: [number, number][]) {
     this.pts = ll.map(([a, b]) => L.latLng(a, b));
     this.cache = null;
+    this.schedule();
+    return this;
+  }
+  /** New points at the end of the route (the live map, every couple of seconds): only their
+   *  segments are added to the cells, instead of working out the whole route again. */
+  appendRoute(ll: [number, number][]) {
+    if (!ll.length) return this;
+    const add = ll.map(([a, b]) => L.latLng(a, b));
+    const from = this.pts.length ? this.pts[this.pts.length - 1] : null;
+    for (const p of add) this.pts.push(p);
+    if (this.cache && this._map) this.addPath(this.cache, add, from);
     this.schedule();
     return this;
   }
@@ -69,12 +80,26 @@ export class MosaicRoute extends L.Layer {
   // nearest driven cell is, for tiles up to 5 away.
   private cells(z: number): Cache {
     if (this.cache && this.cache.z === z) return this.cache;
+    const c: Cache = { z, heat: new Map(), near: new Map(), seen: new Set() };
+    this.addPath(c, this.pts, null);
+    this.cache = c;
+    return c;
+  }
+
+  // Lay the segments of pts (joined to `from`, the point before them) into c's heat, then grow the
+  // fog's reach around every cell that became driven.
+  private addPath(c: Cache, pts: L.LatLng[], from: L.LatLng | null) {
     const map = this._map;
-    const heat = new Map<number, number>();
-    const add = (gx: number, gy: number, v: number) => { const k = gx * KEY + gy; heat.set(k, (heat.get(k) ?? 0) + v); };
+    const { heat, near, seen, z } = c;
+    const hot: number[] = [];
+    const add = (gx: number, gy: number, v: number) => {
+      const k = gx * KEY + gy, was = heat.get(k) ?? 0;
+      heat.set(k, was + v);
+      if (was < 1 && was + v >= 1) hot.push(k);
+    };
     const step = G / 2;
-    let prev: L.Point | null = null, prevLL: L.LatLng | null = null;
-    for (const ll of this.pts) {
+    let prevLL = from, prev = from ? map.project(from, z) : null;
+    for (const ll of pts) {
       const p = map.project(ll, z);
       if (prev && prevLL && prevLL.distanceTo(ll) <= JUMP_M) {
         const n = Math.ceil(prev.distanceTo(p) / step);
@@ -88,11 +113,8 @@ export class MosaicRoute extends L.Layer {
       }
       prev = p; prevLL = ll;
     }
-    const near = new Map<number, number>();
     const R = 5, per = F / G;
-    const seen = new Set<number>();
-    for (const [k, v] of heat) {
-      if (v < 1) continue;
+    for (const k of hot) {
       const fx = Math.floor(Math.floor(k / KEY) / per), fy = Math.floor((k % KEY) / per);
       const fk = fx * KEY + fy;
       if (seen.has(fk)) continue;
@@ -105,8 +127,6 @@ export class MosaicRoute extends L.Layer {
         if (cur == null || d < cur) near.set(nk, d);
       }
     }
-    this.cache = { z, heat, near };
-    return this.cache;
   }
 
   private draw() {

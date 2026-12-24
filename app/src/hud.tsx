@@ -60,6 +60,7 @@ import { ChannelsView } from './channels/views';
 import { UpdatesView } from './settings/updates';
 import { onGoTo } from './nav';
 import { AlertListView, AlertToasts } from './alerts/views';
+import { GpsWarning } from './map/gpswarn';
 import { startAlerts } from './alerts/store';
 import { getUnits, useUnits } from './units';
 import { startRuns } from './devices/runs';
@@ -780,6 +781,7 @@ export function Hud() {
         </Pressable>
       </View>
       <PageGuard quiet><AlertToasts onMap={() => { setSec('drive'); setPage('live'); setHidden(false); }} /></PageGuard>
+      {booting ? null : <PageGuard quiet><GpsWarning /></PageGuard>}
       {booting ? null : <PageGuard quiet><LevelUp /></PageGuard>}
       {booting ? null : <PageGuard quiet><DebriefHost /></PageGuard>}
       {booting ? null : <PageGuard quiet><ThreatHost /></PageGuard>}

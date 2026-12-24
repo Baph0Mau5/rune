@@ -3,16 +3,19 @@
 // the boards already send. Each run is saved to ~/Documents/Rune/runs/run_<start>.json and can be
 // exported as a plain .txt report.
 //
-// The run file keeps everything (user's choice, 2026-12-02): the route driven (lat, lon, time every
+// The run keeps everything (user's choice, 2026-12-02): the route driven (lat, lon, time every
 // 5 m moved) and every capture with a position (map/captures.ts: kind, ID, name, strongest position).
-// Drive > History draws them. The .txt report stays stats-only: no locations, network names,
+// Drive > History draws them. Since 2026-12-17 those two live in run_<start>.data.json beside the
+// summary file: a long drive's data reached 23 MB, and rewriting it every 30 s and loading every past
+// run's data at start was most of Rune's memory churn. The summary is saved every 30 s, the data every
+// 3 minutes and at the end; past runs load as summaries and their data is read when it is needed. The .txt report stays stats-only: no locations, network names,
 // MAC addresses or Sub-GHz IDs.
 import type { BoardLive } from '../boards/types';
 import { bestFix, getLink, subscribeLink } from '../boards/link';
 import { getDrive } from '../boards/drivelog';
 import { getSubGhz } from '../subghz/store';
 import { getAdsb } from '../adsb/store';
-import { getCaptures } from '../map/captures';
+import { eachCapture } from '../map/captures';
 import type { CapKind } from '../map/captures';
 import { DeviceNotes, boardModel, deviceKey, loadNotes, notesFor, rememberDevice } from './notes';
 import { distM, perDist, speed } from '../units';
@@ -28,19 +31,19 @@ export type DeviceRun = {
   battStart?: number; battEnd?: number;
   firstAt: number; lastAt: number;
 };
-/** A capture as the run keeps it: k kind, n name, r strongest RSSI, f/l first/last seen, s device, h sightings. */
+/** A capture as the run keeps it: k kind, n name, r strongest RSSI, f/l first/last seen, s board that heard it strongest, h most sightings by one board. */
 export type RunCapture = { k: CapKind; id: string; n: string; lat: number; lon: number; r: number; f: number; l: number; s: string; h: number };
 export type Run = {
   id: string; started: number; ended: number | null; distanceM: number; driveRows: number; subghzTotal: number;
   devices: Record<string, DeviceRun>;
   route?: number[];                       // flat lat, lon, t (ms); runs saved before 2026-12-02 have none
-  captures?: Record<string, RunCapture>;  // by device|kind|id
+  captures?: Record<string, RunCapture>;  // by kind|id since 2026-12-17 (one per device, strongest board); older runs by board|kind|id
   aircraft?: number;                      // aircraft heard while it ran (ADS-B); runs before 2026-12-09 have none
 };
 export type RunsState = { current: Run | null; past: Run[]; loaded: boolean; error?: string };
 
 type Files = {
-  runSave(name: string, text: string): Promise<string>; runList(): Promise<string[]>;
+  runSave(name: string, text: string): Promise<string>; runList(): Promise<string[]>; runData(name: string): Promise<string>;
   runExport(name: string, text: string): Promise<string | null>; openRuns(): Promise<void>; runDelete(name: string): Promise<void>;
 };
 const files = (): Files | undefined => (typeof window !== 'undefined' ? (window as any).runeDesktop : undefined);
@@ -56,6 +59,16 @@ export const openRunsFolder = () => files()?.openRuns();
 const pad = (n: number) => String(n).padStart(2, '0');
 const stamp = (t: number) => { const d = new Date(t); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}_${pad(d.getHours())}-${pad(d.getMinutes())}-${pad(d.getSeconds())}`; };
 export const runFile = (r: Run) => `run_${r.id}`;
+/** A run without its route and captures (what past runs keep in memory). */
+const summaryOf = ({ route: _r, captures: _c, ...rest }: Run): Run => rest;
+/** The run with its route and captures, read from its data file when they are not in memory. */
+export async function loadRunData(run: Run): Promise<Run> {
+  if (run.route || run.captures) return run;
+  try {
+    const d = JSON.parse((await files()?.runData(`${runFile(run)}.data.json`)) || '{}');
+    return { ...run, route: Array.isArray(d.route) ? d.route : undefined, captures: d.captures && typeof d.captures === 'object' ? d.captures : undefined };
+  } catch { return run; }
+}
 
 // Counters from boards are running totals that reset when the board restarts or starts a new file.
 // Add what grew since the last reading; a drop means it started again from 0.
@@ -172,7 +185,7 @@ function tick() {
     if (!idleSince) idleSince = now;
     if (now - idleSince >= GRACE_MS) { end(idleSince); return; }
   }
-  if (now % 30000 < 1000) persist(run);
+  if (now % 30000 < 1000) persist(run, now % 180000 < 1000);
   notify();
 }
 
@@ -192,8 +205,9 @@ function end(at: number) {
   run.subghzTotal = Object.values(run.devices).reduce((a, d) => a + Object.entries(d.subghz).reduce((x, [k, n]) => x + (k === 'activity' ? 0 : n), 0), 0);
   // The notes as they stood at the end of the run go with it.
   for (const d of Object.values(run.devices)) d.notes = notesFor(d.key);
-  state = { ...state, current: null, past: [run, ...state.past.filter((r) => r.id !== run.id)] };
-  persist(run);
+  // The finished run keeps its data in memory for the breakdown; older ones drop to their summary.
+  state = { ...state, current: null, past: [run, ...state.past.filter((r) => r.id !== run.id).map(summaryOf)] };
+  persist(run, true);
   notify();
 }
 
@@ -201,21 +215,37 @@ function end(at: number) {
 export function endRunNow() { if (state.current) end(Date.now()); }
 
 // Captures since the run began join the run (kept even if the Map tab is cleared later).
+// Only what changed since the last take is copied (the map's list can hold 30,000).
+// One entry per device: the map keeps one per board, and with several boards the run held the same
+// device up to five times (89k entries on the 2026-12-17 drive), all saved every 3 minutes.
+let taken = { id: '', at: 0 };
 function takeCaptures(run: Run) {
   const into = (run.captures ??= {});
-  for (const c of getCaptures().caps) {
+  const since = taken.id === run.id ? taken.at : 0;
+  taken = { id: run.id, at: Date.now() };
+  for (const c of eachCapture()) {
+    if (c.last < since) continue;
     if (c.last < run.started || (run.ended && c.first > run.ended)) continue;
-    into[c.key] = { k: c.kind, id: c.id, n: c.label, lat: +c.lat.toFixed(6), lon: +c.lon.toFixed(6), r: c.rssi, f: Math.max(c.first, run.started), l: c.last, s: c.srcName, h: c.hits };
+    const key = `${c.kind}|${c.id.toUpperCase()}`, prev = into[key];
+    const f = Math.max(c.first, run.started);
+    if (!prev || c.rssi >= prev.r) {
+      into[key] = { k: c.kind, id: c.id, n: c.label || prev?.n || c.id, lat: +c.lat.toFixed(6), lon: +c.lon.toFixed(6), r: c.rssi, f: Math.min(f, prev?.f ?? f), l: Math.max(c.last, prev?.l ?? 0), s: c.srcName, h: Math.max(c.hits, prev?.h ?? 0) };
+    } else { prev.f = Math.min(prev.f, f); prev.l = Math.max(prev.l, c.last); prev.h = Math.max(prev.h, c.hits); }
   }
 }
 
-async function persist(run: Run) {
+async function persist(run: Run, withData: boolean) {
   const f = files();
   if (!f) return;
-  takeCaptures(run);
-  const copy: Run = { ...run, devices: Object.fromEntries(Object.entries(run.devices).map(([k, d]) => [k, { ...d, notes: run.ended ? d.notes : notesFor(k) }])) };
-  try { await f.runSave(`${runFile(run)}.json`, JSON.stringify(copy, null, 1)); }
-  catch (e: any) { state = { ...state, error: `Could not save the run: ${e?.message ?? e}` }; notify(); }
+  const copy: Run = { ...summaryOf(run), devices: Object.fromEntries(Object.entries(run.devices).map(([k, d]) => [k, { ...d, notes: run.ended ? d.notes : notesFor(k) }])) };
+  try {
+    // Data first: a summary is never newer than its data by more than the 3-minute gap.
+    takeCaptures(run);   // every save, so Drive > History's live map stays current
+    if (withData) {
+      await f.runSave(`${runFile(run)}.data.json`, JSON.stringify({ route: run.route ?? [], captures: run.captures ?? {} }));
+    }
+    await f.runSave(`${runFile(run)}.json`, JSON.stringify(copy, null, 1));
+  } catch (e: any) { state = { ...state, error: `Could not save the run: ${e?.message ?? e}` }; notify(); }
 }
 
 export async function deleteRun(r: Run) {
@@ -230,7 +260,7 @@ async function loadPast() {
   try {
     const texts = await f.runList();
     const past: Run[] = [];
-    for (const t of texts) { try { const r = JSON.parse(t); if (r && r.id && r.devices) past.push({ ...r, ended: r.ended ?? r.started }); } catch { /* skip a broken file */ } }
+    for (const t of texts) { try { const r = JSON.parse(t); if (r && r.id && r.devices) past.push(summaryOf({ ...r, ended: r.ended ?? r.started })); } catch { /* skip a broken file */ } }
     past.sort((a, b) => b.started - a.started);
     state = { ...state, loaded: true, past };
   } catch (e: any) { state = { ...state, loaded: true, error: `Could not read saved runs: ${e?.message ?? e}` }; }

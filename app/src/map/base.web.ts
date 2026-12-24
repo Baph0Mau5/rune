@@ -3,9 +3,29 @@
 // image tiles, which each map darkens with its own CSS filter on the tile pane. The slate map sits in
 // a pane of its own so that filter does not touch it.
 import L from 'leaflet';
-import { maplibreGL } from '@maplibre/maplibre-gl-leaflet';
+import { maplibreGL, MaplibreGL as MaplibreGLClass } from '@maplibre/maplibre-gl-leaflet';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import { NAVY, SLATE_ATTRIBUTION, slateImage, slateStyle } from './slate';
+
+// maplibre-gl-leaflet 0.1.4 runs _transitionEnd (after every zoom animation and resize) in the next
+// animation frame without checking the layer is still on a map. When a page closes its map in that
+// frame, this._map is null and getZoom throws. Same body, skipped once the layer is gone.
+const MaplibreGL = MaplibreGLClass as any;
+if (MaplibreGL && !MaplibreGL.prototype._runeGuarded) {
+  MaplibreGL.prototype._runeGuarded = true;
+  MaplibreGL.prototype._transitionEnd = function () {
+    L.Util.requestAnimFrame(function (this: any) {
+      if (!this._map || !this._glMap) return;
+      const zoom = this._map.getZoom();
+      const center = this._map.getCenter();
+      const offset = this._map.latLngToContainerPoint(this._map.getBounds().getNorthWest());
+      this._resizeContainer();
+      L.DomUtil.setTransform(this._glMap._actualCanvas, offset, 1);
+      this._glMap.once('moveend', () => { if (this._map) this._zoomEnd(); });
+      this._glMap.jumpTo({ center, zoom: zoom - 1 });
+    }, this);
+  };
+}
 
 let gl: boolean | null = null;
 /** WebGL is there (MapLibre needs it). Asked once. */

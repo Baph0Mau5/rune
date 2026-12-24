@@ -122,8 +122,39 @@ const charsOf = (l) => (l.ghost ? { cmd: gl.RX, evt: gl.TX } : chars(l.kind));
 function setState(address, state, extra = {}) {
   const l = links.get(address);
   if (l) l.state = state;
-  send({ type: 'state', address, state, via: 'rune-link', ...extra });
+  send({ type: 'state', address, state, via: 'rune-link', ...(l && l.noApp && state !== 'connected' ? { hint: NOAPP } : {}), ...extra });
   infoSoon();
+}
+
+// Boards that do not answer: the dongle retries a saved board on its own (about once a minute),
+// forever. After REST_AFTER failed tries in a row Rune takes the board off the dongle and asks again
+// later, waiting longer each time (1, 2, 4, then every 5 minutes). Any good connect starts over.
+// A Flipper counts only while its Sigil app answers: with the app closed its stock Bluetooth still
+// takes the link, so Rune would hold a Flipper that bridges nothing (and park the board on its
+// header, which then had no link at all: drives of 2026-12-16 and -17). It is let go and checked
+// every 2 minutes instead, and the page sees it as connected only once the app has answered.
+const REST_AFTER = 3, REST_MAX = 5 * 60 * 1000, NOAPP_MS = 2 * 60 * 1000, NOAPP_WAIT = 6000;
+const NOAPP = 'The Flipper is in range, but its Sigil app is not running, so Rune leaves it alone and checks again every 2 minutes. Open Apps > GPIO > Sigil on the Flipper to use it.';
+function rest(address, l, ms) {
+  l.resting = true; clearTimeout(l.restTimer); clearInterval(l.poll); l.poll = null;
+  console.warn(`[rune-link] ${address} ${l.noApp ? 'Flipper without its Sigil app' : `no answer ${l.fails} times`}: trying again in ${Math.round(ms / 1000)} s`);
+  outTo(l.d, { c: 'disconnect', a: address, forget: false });
+  setState(address, 'waiting');
+  l.restTimer = setTimeout(() => {
+    if (links.get(address) !== l || !l.want) return;   // disconnected, forgotten or reconnected meanwhile
+    l.resting = false; l.heard = false;
+    const ad = adverts.get(address);
+    outTo(l.d, { c: 'connect', a: address, at: ad ? ad.at : readTypes()[address] ?? 0, n: ad && ad.name ? ad.name : undefined });
+  }, ms);
+}
+/** A Flipper that has subscribed: connected for the page only once its Sigil app answers. */
+function checkFlipperApp(address, l) {
+  setTimeout(() => {
+    if (links.get(address) !== l || l.resting || l.state !== 'connected' || l.heard) return;
+    if (l.pairing) { checkFlipperApp(address, l); return; }   // the code is still being typed
+    l.noApp = true;
+    rest(address, l, NOAPP_MS);
+  }, NOAPP_WAIT);
 }
 // The page's Rune Link panel lists each dongle's boards: resend the summary when links change
 // (coalesced, a burst of state changes sends it once).
@@ -193,9 +224,14 @@ async function onGatt(address, m) {
       throw new Error(`could not subscribe (${r.e})`);
     }
   } catch (e) { setState(address, 'error', { error: `Rune Link: ${e.message}` }); return; }
-  setState(address, 'connected', { kind: l.kind, via: 'rune-link', link: nameOfDongle(l.d) });
+  if (l.kind === 'flipper' && !l.heard) {
+    // Held, but shown as connecting until the Sigil app answers (onNotify), see checkFlipperApp.
+    l.state = 'connected';
+    send({ type: 'state', address, state: 'connecting', via: 'rune-link', kind: l.kind, ...(l.noApp ? { hint: NOAPP } : {}) });
+    infoSoon();
+    checkFlipperApp(address, l);
+  } else { l.fails = 0; setState(address, 'connected', { kind: l.kind, via: 'rune-link', link: nameOfDongle(l.d) }); }
   saveHome(address, l.d);
-  if (l.kind === 'flipper') setTimeout(() => { if (l.state === 'connected' && !l.heard && !l.pairing) note(address, 'Connected to the Flipper, but its Sigil app did not answer. Open Apps > GPIO > Sigil on the Flipper; on a BFFB set the switch to C5.'); }, 6000);
   if (l.ghost) {
     const ad = adverts.get(address) || {};
     send({ type: 'line', address, kind: 'biscuit', line: JSON.stringify({ t: 'binfo', model: ad.name || 'GhostLink board', mfr: gl.maker(ad.name), link: 'ghostlink' }) });
@@ -234,8 +270,11 @@ function onNotify(address, m) {
     if (!line) continue;
     if (l.kind === 'biscuit' && line.startsWith('TIME:REQUEST')) write(address, `TIME:SYNC:${isoLocal()}`).catch(() => {});
     if (l.kind === 'biscuit') nodeLog('<', address, line);
+    const first = !l.heard;
     l.heard = true;
     send({ type: 'line', address, kind: l.kind, line });
+    // A Flipper's Sigil app answered: now it is connected (see checkFlipperApp).
+    if (first && l.kind === 'flipper' && l.state === 'connected') { l.noApp = false; l.fails = 0; setState(address, 'connected', { kind: l.kind, via: 'rune-link', link: nameOfDongle(l.d) }); }
   }
   if (l.buf.length > 8192) l.buf = '';
 }
@@ -286,6 +325,7 @@ function onLine(raw, from) {
     case 'state': {
       const l = links.get(m.a);
       if (!l) break;
+      if (l.resting) break;                               // taken off the dongle on purpose (rest)
       if (m.s === 'connected') break;                     // 'connected' is sent after subscribing (onGatt)
       if (m.s === 'off') { if (!l.want) { clearInterval(l.poll); links.delete(m.a); setState(m.a, 'off'); } break; }
       clearInterval(l.poll); l.poll = null;
@@ -296,6 +336,10 @@ function onLine(raw, from) {
       // The link dropped while it waited for a code: take the prompt down (the next try asks again).
       if (passkeyFor === m.a && m.s === 'waiting') { passkeyFor = null; send({ type: 'passkey', address: null }); }
       l.pairing = false; l.held = [];
+      if (m.s === 'waiting' && !refused && !passkeyFor) {
+        l.fails = (l.fails ?? 0) + 1;
+        if (l.fails >= REST_AFTER) { rest(m.a, l, Math.min(REST_MAX, 60000 * 2 ** (l.fails - REST_AFTER))); break; }
+      }
       setState(m.a, m.s === 'waiting' ? 'waiting' : 'connecting', m.e && m.s !== 'waiting' ? { error: m.e } : {});
       if (refused) note(m.a, WINDOW_CLOSED);
       break;
@@ -362,7 +406,8 @@ function connect(address) {
   let l = links.get(address);
   if (l && l.want) {
     // Already held (the page reloaded): tell the new page where it stands, and refill its card.
-    setState(address, l.state, l.kind ? { kind: l.kind } : {});
+    const shown = l.resting ? 'waiting' : l.kind === 'flipper' && l.state === 'connected' && !l.heard ? 'connecting' : l.state;
+    send({ type: 'state', address, state: shown, via: 'rune-link', ...(l.kind ? { kind: l.kind } : {}), ...(l.noApp && shown !== 'connected' ? { hint: NOAPP } : {}) });
     if (l.state === 'connected' && l.kind !== 'biscuit') for (const c of ['info', 'gps', 'batt', 'sd', 'cluster']) write(address, c).catch(() => {});
     return;
   }
@@ -407,7 +452,7 @@ function connect(address) {
 function disconnect(address, forget) {
   console.warn(`[rune-link] ${address} disconnect asked${forget ? ' (forget)' : ''}`);
   const l = links.get(address);
-  if (l) { l.want = false; clearInterval(l.poll); }
+  if (l) { l.want = false; clearInterval(l.poll); clearTimeout(l.restTimer); }
   // Forget clears the bond on every dongle (each keeps its own); a plain disconnect goes to the holder.
   if (forget || !l) outAll({ c: 'disconnect', a: address, forget: !!forget });
   else outTo(l.d, { c: 'disconnect', a: address, forget: false });

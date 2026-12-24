@@ -261,7 +261,8 @@ export function BoardsView({ part }: { part?: 'mine' | 'find' }) {
               {b.info ? <Body mute small>{b.info.board} · {b.info.chip} · {b.info.role} · {b.info.fw}</Body>
                 : b.kind === 'biscuit' ? <Body mute small>{b.bmodel ?? 'Biscuit'} · {b.bfw ? `firmware ${b.bfw}` : 'firmware not reported'} · {mac(b.address)}</Body>
                 : <Body mute small>{mac(b.address)}</Body>}
-              {b.status === 'waiting' ? <Body mute small>Switched off or out of range. Rune connects it when it comes back.</Body>
+              {b.hint ? <Body mute small>{b.hint}</Body>
+                : b.status === 'waiting' ? <Body mute small>Switched off or out of range. Rune connects it when it comes back.</Body>
                 : b.error ? <Body bad small>{b.error}</Body> : null}
               {(groups.get(b.address) ?? []).map((d) => (
                 <View key={d.address} style={[v.nested, { borderLeftColor: t.line }]}>
@@ -271,7 +272,7 @@ export function BoardsView({ part }: { part?: 'mine' | 'find' }) {
                       : <Tag kind={d.status === 'connected' ? 'lime' : d.status === 'error' || d.status === 'lost' ? 'pink' : 'plain'}>{STATUS_TEXT[d.status].toUpperCase()}</Tag>}
                   </View>
                   <Body mute small>{mac(d.address)}</Body>
-                  {b.status === 'connected' ? <Body mute small>Its own link is released while the Flipper carries it, so it takes no Rune Link slot. Rune connects it again if the Flipper goes away.</Body>
+                  {b.status === 'connected' ? <Body mute small>Its own link is released while the Flipper carries it, so it takes no Rune Link slot. Rune connects it again if the Flipper goes away or its Sigil app closes.</Body>
                     : d.status === 'waiting' ? <Body mute small>Switched off or out of range.</Body>
                     : d.error ? <Body bad small>{d.error}</Body> : null}
                   <View style={v.row}><HudButton danger label="Forget" onPress={() => disconnectBoard(d.address, true)} /></View>

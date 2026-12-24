@@ -9,7 +9,7 @@ import 'leaflet/dist/leaflet.css';
 import { addBase } from '../map/base.web';
 import { MosaicRoute } from '../map/mosaic.web';
 import { HudButton, Body } from '../hudkit';
-import { clearTrack, openTracksFolder, subscribeTrack, TrackState } from './track';
+import { clearTrack, openTracksFolder, subscribeTrack, TrackState, CapturePoint } from './track';
 import { altText, label as acLabel, onMap, startAdsbFeed, subscribeAdsb, typeText } from '../adsb/store';
 import { BoardLoraNode, NET_LABEL, subscribeBoardLora } from '../lora/boards';
 import { PLAN_COLOR, subscribeStreets } from '../streets/store';
@@ -86,18 +86,32 @@ function LiveMapInner({ height = 460, fill = false, bare = false }: { height?: n
     const line = new MosaicRoute({ fog: true }).addTo(map);
     const dots = L.layerGroup().addTo(map);
     const me = L.circleMarker([0, 0], { radius: 7, color: '#000', weight: 2, fillColor: '#ffffff', fillOpacity: 1 });
-    let drawn = 0, centred = false;
+    let centred = false;
     map.on('dragstart', () => { followRef.current = false; setFollow(false); });
+    // The points list is a sliding window (newest MAX_POINTS), so once full its length stops growing:
+    // find the last point drawn by identity, not by count (counting stopped new dots at 5,000).
+    const marks: L.CircleMarker[] = [];
+    let lastDrawn: CapturePoint | null = null;
+
+    let lastTrack: TrackState['track'][number] | null = null;
 
     const update = (s: TrackState) => {
-      line.setRoute(s.track.map((p) => [p.lat, p.lon] as [number, number]));
-      if (s.points.length < drawn) { dots.clearLayers(); drawn = 0; }
-      for (; drawn < s.points.length; drawn++) {
-        const p = s.points[drawn];
-        L.circleMarker([p.lat, p.lon], { radius: 4, weight: 0, fillColor: COLOR[p.kind], fillOpacity: 0.85 })
+      // The route the same way: append what is new (rebuilding the heat cells every 2 s for the whole
+      // drive was one of the live map's big allocators), start over when the track was cleared.
+      const fromT = lastTrack ? s.track.lastIndexOf(lastTrack) + 1 : 0;
+      const ll = (from: number) => s.track.slice(from).map((p) => [p.lat, p.lon] as [number, number]);
+      if (fromT === 0) line.setRoute(ll(0)); else if (fromT < s.track.length) line.appendRoute(ll(fromT));
+      lastTrack = s.track[s.track.length - 1] ?? null;
+      const from = lastDrawn ? s.points.lastIndexOf(lastDrawn) + 1 : 0;
+      if (from === 0 && marks.length) { dots.clearLayers(); marks.length = 0; }   // cleared, or a jump past the window
+      for (let i = from; i < s.points.length; i++) {
+        const p = s.points[i];
+        marks.push(L.circleMarker([p.lat, p.lon], { radius: 4, weight: 0, fillColor: COLOR[p.kind], fillOpacity: 0.85 })
           .bindTooltip(textTip(`${p.kind === 'subghz' ? 'Sub-GHz' : p.kind === 'ble' ? 'Bluetooth' : 'Wi-Fi'}: ${p.label}`))
-          .addTo(dots);
+          .addTo(dots));
       }
+      for (const m of marks.splice(0, Math.max(0, marks.length - s.points.length))) dots.removeLayer(m);
+      lastDrawn = s.points[s.points.length - 1] ?? null;
       if (s.fix) {
         me.setLatLng([s.fix.lat, s.fix.lon]);
         if (!map.hasLayer(me)) me.addTo(map);

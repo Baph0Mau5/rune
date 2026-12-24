@@ -17,7 +17,7 @@
 // against the count after it ended, so it matches Profile > Levels.
 import React, { useEffect, useRef, useState } from 'react';
 import { MONO, MONO_MED, PIXEL, SANS_BOLD, SERIF, accA, useTheme } from '../ui';
-import { Run, getRuns, runLength, subscribeRuns } from './runs';
+import { Run, getRuns, loadRunData, runLength, subscribeRuns } from './runs';
 import { KIND_COLOR } from '../map/captures';
 import { KINDS, KindId, kindOf } from '../osint/kinds';
 import { Stats, levelOf, totalXp, xpLines } from '../profile/xp';
@@ -30,7 +30,9 @@ import { goTo } from '../nav';
 
 type Tally = { id: string; label: string; sub: string; n: number; color: string; glyph: string };
 type KindCount = { id: KindId; label: string; color: string; n: number };
-export type Debrief = { run: Run; tallies: Tally[]; kinds: KindCount[]; xp: { from: number; to: number } | null; gains: { label: string; xp: number }[]; counting?: boolean };
+// flockAdverts: the Biscuits' live Flock counter (every advert heard, so one camera counts many times);
+// the Flock row in kinds is unique cameras from the logged captures.
+export type Debrief = { run: Run; tallies: Tally[]; kinds: KindCount[]; flockAdverts: number; xp: { from: number; to: number } | null; gains: { label: string; xp: number }[]; counting?: boolean };
 
 const sum = (a: number[]) => a.reduce((x, y) => x + y, 0);
 const fmt = (v: number) => Math.round(v).toLocaleString('en-US');
@@ -64,8 +66,8 @@ export function summarize(run: Run, start: Stats | null, end: Stats | null): Deb
   }
   const count: Partial<Record<KindId, number>> = {};
   for (const k of seen.values()) count[k] = (count[k] ?? 0) + 1;
-  // The boards' live Flock detection sees adverts the logs cannot.
-  count.flock = Math.max(count.flock ?? 0, sum(devs.map((d) => d.flock)));
+  // The boards' live Flock detection counts adverts, not cameras: kept apart (flockAdverts).
+  const flockAdverts = sum(devs.map((d) => d.flock ?? 0));
   const kinds = KINDS.filter((k) => (count[k.id] ?? 0) > 0).map((k) => ({ ...k, n: count[k.id]! })).slice(0, 16);
   let xp: Debrief['xp'] = null;
   const gains: Debrief['gains'] = [];
@@ -75,7 +77,7 @@ export function summarize(run: Run, start: Stats | null, end: Stats | null): Deb
     for (const l of xpLines(end)) { const g = l.xp - (before.get(l.id) ?? 0); if (g > 0) gains.push({ label: l.label, xp: g }); }
     gains.sort((a, b) => b.xp - a.xp);
   }
-  return { run, tallies, kinds, xp, gains };
+  return { run, tallies, kinds, flockAdverts, xp, gains };
 }
 
 // ---------------------------------------------------------------- when it shows
@@ -95,7 +97,8 @@ export function replayDebrief(run?: Run): boolean {
   if (!r) return false;
   const saved = loadLast();
   const own = saved?.id === r.id ? saved : null;
-  publish(summarize(r, own?.start ?? null, own?.end ?? null));
+  // A past run's captures are read from its data file first (summaries only stay in memory).
+  loadRunData(r).then((full) => publish(summarize(full, own?.start ?? null, own?.end ?? null)));
   return true;
 }
 function close() { publish(null); holdLevelUp(false); }
@@ -208,7 +211,8 @@ function plan(d: Debrief) {
     { at: 150, s: 'thump' }, { at: 600, s: 'impact' }, { at: 850, s: 'hold' }, { at: 1150, s: 'stretch' }, { at: 4480, s: 'swell' }, { at: 4950, s: 'close' },
   ];
   // A Flock this run: the threat card plays between the banner and the report.
-  const flock = d.kinds.find((k) => k.id === 'flock')?.n ?? 0;
+  const cams = d.kinds.find((k) => k.id === 'flock')?.n ?? 0;
+  const flock = cams || d.flockAdverts ? 1 : 0;
   if (flock) {
     for (const [at, sfx] of THREAT_EV) ev.push({ at: BANNER + at, s: sfx });
   }
@@ -224,7 +228,7 @@ function plan(d: Debrief) {
   const sumAt = typesAt + Math.max(1, d.kinds.length) * 220 + 350;
   ev.push({ at: R + sumAt, s: 'done' });
   ev.sort((a, b) => a.at - b.at);
-  return { ev, R, flock, tallyAt, typesAt, sumAt, end: R + sumAt + 400 };
+  return { ev, R, flock, cams, tallyAt, typesAt, sumAt, end: R + sumAt + 400 };
 }
 /** When the XP bar starts filling (report ms; null until the count is in) and for how long. */
 type XpClock = { start: number | null; fill: number; gains: number };
@@ -310,7 +314,7 @@ function Overlay({ d }: { d: Debrief }) {
     role: 'dialog', 'aria-label': 'War drive breakdown',
     style: { position: 'absolute', left: 0, top: 0, right: 0, bottom: 0, zIndex: 110, background: 'rgba(6,6,8,0.975)', overflow: 'hidden', cursor: 'default', userSelect: 'none' },
   }, [
-    e < BANNER ? <Banner key="b" e={Math.max(0, e)} d={d} /> : e < P.R ? <Threat key="t" e={e - BANNER} n={P.flock} /> : <Report key="r" e={e - P.R} d={d} P={P} X={X} u={u} flash={clock.current.flash - P.R} />,
+    e < BANNER ? <Banner key="b" e={Math.max(0, e)} d={d} /> : e < P.R ? <Threat key="t" e={e - BANNER} n={P.cams} adverts={d.flockAdverts} /> : <Report key="r" e={e - P.R} d={d} P={P} X={X} u={u} flash={clock.current.flash - P.R} />,
     celeb && levels ? <Celebration key="c" from={levels.from} to={levels.to} onDone={() => setCelebDone(true)} /> : null,
     div({ position: 'absolute', right: 18, bottom: 12, fontFamily: MONO, fontSize: 10, letterSpacing: 1.5, color: t.mute }, hint, 'k'),
   ]);
@@ -509,7 +513,8 @@ export const THREAT_MS = 3700;
 /** The threat card's sounds (ms from its start), each on the frame its element appears. */
 export const THREAT_EV: [number, Sfx][] = [[0, 'alarm'], [500, 'glitch'], [750, 'chatter'], [1000, 'glitch'], [1250, 'tick'], [1600, 'chirp'], [2500, 'impact'], [2620, 'tick'], [3550, 'cut']];
 const RED = '#FF2A3A', BLUE = '#3414FF', INK = '#0A0A0C';
-export function Threat({ e, n }: { e: number; n: number }) {
+/** n: unique Flock cameras logged; adverts: the Biscuits' advert counter (n can be 0 without GPS). */
+export function Threat({ e, n, adverts = 0 }: { e: number; n: number; adverts?: number }) {
   const vw = typeof window !== 'undefined' ? window.innerWidth : 1280;
   const W = Math.min(1000, vw - 80), H = 280;
   const step = (marks: [number, number][]) => { let v = marks[0][1]; for (const [at, x] of marks) if (e >= at) v = x; return v; };
@@ -566,10 +571,10 @@ export function Threat({ e, n }: { e: number; n: number }) {
         ? div({ padding: '3px 8px', background: blink ? INK : 'transparent', color: blink ? RED : INK, fontFamily: PIXEL, fontSize: 18, lineHeight: '22px', letterSpacing: 1, whiteSpace: 'nowrap' }, 'PRTCL AVICIDE_RDY', 'pr')
         : div({ color: INK, fontFamily: PIXEL, fontSize: 22, lineHeight: '24px', letterSpacing: 1 }, ['THREAT', React.createElement('br', { key: 'br' }), 'ENCOUNTERED'], 'tx'),
     ], 'alert'),
-    div({ position: 'absolute', left: 52, top: 52, color: RED, fontFamily: PIXEL, fontSize: 18, letterSpacing: 1 }, `FLOCK ×${n}`, 'n'),
+    div({ position: 'absolute', left: 52, top: 52, color: RED, fontFamily: PIXEL, fontSize: 18, letterSpacing: 1 }, n ? `FLOCK ×${n}` : 'FLOCK', 'n'),
     div({ position: 'absolute', left: 52, top: 200, display: 'flex', flexDirection: 'column', gap: 2 }, [
       div(mono(RED), 'SIG MATCH  FLOCK SAFETY / ALPR', 'a'),
-      div(mono(RED), `NODES LOGGED  ${n}`, 'b'),
+      div(mono(RED), `CAMERAS  ${n}${adverts ? `  ·  ADVERTS  ${adverts}` : ''}`, 'b'),
       div(mono(RED), proto ? 'AVICIDE  ARMED: CHECK IT ON SITE' : 'AVICIDE  STANDBY', 'c'),
     ], 'st'),
     // The blue panel and its rows.

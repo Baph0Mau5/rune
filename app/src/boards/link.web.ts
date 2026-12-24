@@ -36,17 +36,25 @@ function set(p: Partial<LinkState>) {
 // (remembered, no link of its own) for as long as Rune keeps that Flipper, even while the Flipper
 // is out of range or reconnecting. It gets its own link only when there is no Flipper to carry it:
 // the Flipper was forgotten or disconnected in Rune. desktop/ble.js saves the park across restarts.
+const CARRY_GRACE = 2 * 60 * 1000;
 const parked = new Set<string>();
 const parkedAt = new Map<string, number>();
+// After startup a parked board waits UNPARK_AFTER for its Flipper (connect + the Sigil app's answer)
+// before it gets its own link, so a Flipper that is coming up does not make it link for a moment.
+const UNPARK_AFTER = 30000;
+let readyAt = 0;
 let parkReady = false;   // set once startLink knows the remembered boards: before that a missing Flipper card means "not loaded yet"
 function syncParking(now = Date.now()) {
   const b = bridge();
   if (!b || !b.park) return;
-  // Board ID -> the Flipper that carries it, for every Flipper Rune keeps and has not switched off.
+  // Board ID -> the Flipper that carries it: a Flipper whose Sigil app is up (desktop/ble.js and
+  // runelink.js report a Flipper as connected only once the app answers), or answered in the last
+  // CARRY_GRACE (a short drop or reconnect). A Flipper in range with the app closed carries nothing.
   const known = flipperBoards();
   const carriers = new Map<string, string>();
   for (const f of Object.values(state.boards)) {
-    if (f.status === 'off') continue;
+    if (f.kind !== 'flipper' || f.hint) continue;
+    if (f.status !== 'connected' && !(f.heardAt && now - f.heardAt < CARRY_GRACE)) continue;
     const id = (f.kind === 'flipper' && f.info?.id ? String(f.info.id) : known[f.address])?.toUpperCase();
     if (id) carriers.set(id, f.address);
   }
@@ -56,7 +64,7 @@ function syncParking(now = Date.now()) {
     // Park again if its link came back anyway (a park sent before a Rune Link said hello).
     const back = parked.has(d.address) && d.status !== 'off' && now - (parkedAt.get(d.address) ?? 0) > 10000;
     if (carried && (!parked.has(d.address) || back)) { parked.add(d.address); parkedAt.set(d.address, now); b.park(d.address, true).catch(() => parked.delete(d.address)); }
-    else if (!carried && parked.has(d.address) && parkReady) { parked.delete(d.address); b.park(d.address, false).catch(() => {}); }
+    else if (!carried && parked.has(d.address) && parkReady && now - readyAt > UNPARK_AFTER) { parked.delete(d.address); b.park(d.address, false).catch(() => {}); }
   }
 }
 setInterval(() => syncParking(), 5000);
@@ -113,8 +121,8 @@ export function startLink() {
   const parkedList = (b as any).parked?.().catch(() => [] as string[]) ?? Promise.resolve([] as string[]);
   b.list().catch(() => [] as FoundBoard[]).then((found) => { set({ found }); return parkedList; })
     .then((pk: string[]) => { for (const a of pk) { parked.add(a); parkedAt.set(a, Date.now()); if (!state.boards[a]) patch(a, { status: 'off' }); } return b.auto(); })
-    .then((addrs) => { addrs.forEach((a) => { if (!state.boards[a]) patch(a, { status: 'connecting' }); }); parkReady = true; syncParking(); })
-    .catch((e) => { parkReady = true; set({ error: String(e?.message ?? e) }); });
+    .then((addrs) => { addrs.forEach((a) => { if (!state.boards[a]) patch(a, { status: 'connecting' }); }); parkReady = true; readyAt = Date.now(); syncParking(); })
+    .catch((e) => { parkReady = true; readyAt = Date.now(); set({ error: String(e?.message ?? e) }); });
 }
 
 function onEvent(m: any) {
@@ -130,7 +138,7 @@ function onEvent(m: any) {
   else if (m.type === 'state') {
     const cur = state.boards[m.address];
     if (m.state === 'off' && !cur) return;
-    patch(m.address, { status: m.state as LinkStatus, error: m.error ?? (m.state === 'connected' || m.state === 'waiting' ? undefined : cur?.error), ...(m.kind ? { kind: m.kind } : {}), ...(m.state === 'connected' ? { connectedAt: Date.now() } : {}) });
+    patch(m.address, { status: m.state as LinkStatus, hint: m.hint, error: m.error ?? (m.state === 'connected' || m.state === 'waiting' ? undefined : cur?.error), ...(m.kind ? { kind: m.kind } : {}), ...(m.state === 'connected' ? { connectedAt: Date.now() } : {}) });
     // Through a Rune Link a board can be 'connected' before pairing is done (subscribing needs no
     // encryption, commands do): there the prompt closes only when the Link says pairing is over.
     if (m.state === 'connected' && state.passkeyFor === m.address && m.via !== 'rune-link') set({ passkeyFor: null });

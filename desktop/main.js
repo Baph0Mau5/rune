@@ -48,6 +48,16 @@ const CSP = [
   "object-src 'none'", "base-uri 'none'", "frame-src 'none'", "form-action 'none'",
 ].join('; ');
 
+// Write a file so a power cut leaves either the old or the new one: write a .tmp, flush it to disk,
+// then rename it over. Without the flush a cut after the rename can leave the new file full of
+// zero bytes (the 12-10 run file lost 22 of its 31 MB that way).
+async function writeDurable(file, text) {
+  const tmp = file + '.tmp';
+  const fh = await fs.promises.open(tmp, 'w');
+  try { await fh.writeFile(text, 'utf8'); await fh.sync(); } finally { await fh.close(); }
+  await fs.promises.rename(tmp, file);
+  try { const dir = await fs.promises.open(path.dirname(file), 'r'); try { await dir.sync(); } finally { await dir.close(); } } catch { /* not every OS can sync a folder */ }
+}
 function serve() {
   const root = path.resolve(WEB_DIR);
   const server = http.createServer((req, res) => {
@@ -219,8 +229,7 @@ async function createWindow() {
     const dir = pulledDir(who);
     await fs.promises.mkdir(dir, { recursive: true });
     const file = path.join(dir, clean);
-    await fs.promises.writeFile(file + '.tmp', String(text), 'utf8');
-    await fs.promises.rename(file + '.tmp', file);
+    await writeDurable(file, String(text));
     return file;
   });
   // { name: size } of the logs already pulled from this Flipper.
@@ -267,8 +276,7 @@ async function createWindow() {
     JSON.parse(s); // only well-formed notes replace the file
     await fs.promises.mkdir(devDir(), { recursive: true });
     const file = path.join(devDir(), 'notes.json');
-    await fs.promises.writeFile(file + '.tmp', s, 'utf8');
-    await fs.promises.rename(file + '.tmp', file);
+    await writeDurable(file, s);
   });
   // Runs (per-device stats, no locations): ~/Documents/Rune/runs/run_<start>.json, and .txt reports.
   const runDir = () => path.join(docs(), 'Rune', 'runs');
@@ -282,16 +290,38 @@ async function createWindow() {
     const clean = runName(name, '.json');
     await fs.promises.mkdir(runDir(), { recursive: true });
     const file = path.join(runDir(), clean);
-    await fs.promises.writeFile(file + '.tmp', String(text), 'utf8');
-    await fs.promises.rename(file + '.tmp', file);
+    await writeDurable(file, String(text));
     return file;
   });
   ipcMain.handle('run-list', async (e) => {
     if (!ownFrame(e)) return [];
     try {
-      const names = (await fs.promises.readdir(runDir())).filter((n) => /^run_.*\.json$/.test(n)).sort().reverse().slice(0, 200);
-      return await Promise.all(names.map((n) => fs.promises.readFile(path.join(runDir(), n), 'utf8').catch(() => '')));
+      const names = (await fs.promises.readdir(runDir())).filter((n) => /^run_.*\.json$/.test(n) && !n.endsWith('.data.json')).sort().reverse().slice(0, 200);
+      // One at a time: a run saved before 2026-12-17 holds its route and captures inline (up to
+      // 30 MB). It is split once into the summary and run_<start>.data.json, so the app only ever
+      // loads summaries.
+      const out = [];
+      for (const n of names) out.push(await runSummary(path.join(runDir(), n)).catch(() => ''));
+      return out;
     } catch { return []; }
+  });
+  async function runSummary(file) {
+    const text = await fs.promises.readFile(file, 'utf8');
+    if (!/"(route|captures)"\s*:/.test(text)) return text;
+    const { route, captures, ...summary } = JSON.parse(text);
+    const dataFile = file.replace(/\.json$/, '.data.json');
+    if (!fs.existsSync(dataFile)) {
+      await writeDurable(dataFile, JSON.stringify({ route: route ?? [], captures: captures ?? {} }));
+    }
+    const out = JSON.stringify(summary, null, 1);
+    await writeDurable(file, out);
+    return out;
+  }
+  // A run's route and captures (run_<start>.data.json); '' when it has none.
+  ipcMain.handle('run-data', async (e, name) => {
+    if (!ownFrame(e)) return '';
+    const clean = runName(name, '.data.json');
+    return fs.promises.readFile(path.join(runDir(), clean), 'utf8').catch(() => '');
   });
   // A run's route from the saved tracks (runs saved before runs kept their own route): every track
   // point between from and to (ms), as flat lat, lon, t.
@@ -316,7 +346,9 @@ async function createWindow() {
   });
   ipcMain.handle('run-delete', async (e, name) => {
     if (!ownFrame(e)) throw new Error('not allowed');
-    await fs.promises.rm(path.join(runDir(), runName(name, '.json')), { force: true });
+    const clean = runName(name, '.json');
+    await fs.promises.rm(path.join(runDir(), clean), { force: true });
+    await fs.promises.rm(path.join(runDir(), clean.replace(/\.json$/, '.data.json')), { force: true });
   });
   ipcMain.handle('run-export', async (e, name, text) => {
     if (!ownFrame(e)) throw new Error('not allowed');

@@ -34,12 +34,18 @@ function publish() {
   queued = true;
   setTimeout(() => {
     queued = false;
-    if (caps.size > MAX) for (const c of [...caps.values()].sort((a, b) => a.last - b.last).slice(0, caps.size - MAX)) caps.delete(c.key);
-    state = { caps: [...caps.values()], sources: { ...sources }, version: state.version + 1 };
+    // caps is kept oldest-sighting first (noteCapture moves a device to the end), so the oldest go
+    // first without sorting 30,000 entries.
+    if (caps.size > MAX) { let n = caps.size - MAX; for (const k of caps.keys()) { if (n-- <= 0) break; caps.delete(k); } }
+    // The list is copied only when something reads it (the Map tab), not on every publish.
+    let list: MapCapture[] | null = null;
+    state = { get caps() { return (list ??= [...caps.values()]); }, sources: { ...sources }, version: state.version + 1 };
     listeners.forEach((l) => l(state));
   }, 500);
 }
 export const getCaptures = () => state;
+/** Every capture, without copying the list (devices/runs.ts reads it on each save). */
+export const eachCapture = () => caps.values();
 export function subscribeCaptures(cb: (s: CaptureState) => void) { listeners.add(cb); cb(state); return () => { listeners.delete(cb); }; }
 
 type Sighting = (kind: 'wifi' | 'ble', id: string, label: string) => void;
@@ -67,6 +73,7 @@ export function noteCapture(c: { src: string; srcName: string; kind: CapKind; id
   const rssi = typeof c.rssi === 'number' && Number.isFinite(c.rssi) ? c.rssi : -130;
   const stronger = !prev || rssi >= prev.rssi;
   if (!prev) s.counts[c.kind]++;
+  caps.delete(key);   // re-inserted at the end: the Map stays ordered by last sighting (publish evicts from the front)
   caps.set(key, {
     key, kind: c.kind, id: c.id, label: (c.label || prev?.label || c.id).slice(0, 48), detail: (c.detail ?? prev?.detail ?? '').slice(0, 80),
     lat: stronger ? lat! : prev!.lat, lon: stronger ? lon! : prev!.lon, rssi: Math.max(rssi, prev?.rssi ?? -200),

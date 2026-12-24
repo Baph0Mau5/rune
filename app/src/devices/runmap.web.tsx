@@ -11,6 +11,7 @@ import { MosaicRoute } from '../map/mosaic.web';
 import { Body } from '../hudkit';
 import { MONO_MED, useTheme, accA } from '../ui';
 import { CapKind, KIND_COLOR, KIND_LABEL } from '../map/captures';
+import { loadRunData } from './runs';
 import type { Run, RunCapture } from './runs';
 import { MapHidden, usePrivacy } from '../privacy';
 import { textTip } from '../maptext';
@@ -119,6 +120,17 @@ const m = StyleSheet.create({
 });
 
 // Privacy mode (privacy.tsx) covers the map.
+// Past runs keep only their summary in memory: the route and captures are read when the map opens.
+function RunMapLoaded(p: React.ComponentProps<typeof RunMapInner>) {
+  const [full, setFull] = useState<Run | null>(null);
+  useEffect(() => {
+    let live = true;
+    setFull(null);
+    loadRunData(p.run).then((r) => { if (live) setFull(r); });
+    return () => { live = false; };
+  }, [p.run]);
+  return full ? <RunMapInner {...p} run={full} /> : <Body mute small>Loading this run's map…</Body>;
+}
 export function RunMap(p: React.ComponentProps<typeof RunMapInner>) {
-  return usePrivacy() ? <MapHidden fill={p.fill} /> : <RunMapInner {...p} />;
+  return usePrivacy() ? <MapHidden fill={p.fill} /> : <RunMapLoaded {...p} />;
 }

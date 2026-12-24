@@ -103,6 +103,7 @@ contextBridge.exposeInMainWorld('runeDesktop', {
   notesSave(text) { return ipcRenderer.invoke('notes-save', String(text)); },
   runSave(name, text) { return ipcRenderer.invoke('run-save', String(name), String(text)); },
   runList() { return ipcRenderer.invoke('run-list'); },
+  runData(name) { return ipcRenderer.invoke('run-data', String(name)); },
   runDelete(name) { return ipcRenderer.invoke('run-delete', String(name)); },
   runExport(name, text) { return ipcRenderer.invoke('run-export', String(name), String(text)); },
   openRuns() { return ipcRenderer.invoke('run-open'); },

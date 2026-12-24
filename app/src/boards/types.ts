@@ -11,6 +11,8 @@ export type BoardInfo = { board: string; id: string; fw: string; chip: string; s
 export type OtaJob = { via: 'ble' | 'wifi'; state: string; sent: number; size: number; note?: string; board: string; built?: string };
 export type BoardLive = {
   address: string; name: string; status: LinkStatus; error?: string; heardAt?: number;
+  /** Why a board shows as not connected when it is in range (a Flipper without its Sigil app). */
+  hint?: string;
   kind?: 'sigil' | 'biscuit' | 'flipper' | 'usb' | 'dragon'; connectedAt?: number; gpsAt?: number;
   bmodel?: string; bfw?: string; bstatus?: Record<string, unknown>; bcount?: { wifi: number; ble: number; flock: number };
   // Biscuit-path boards made by others (desktop/ghostlink.js): the maker ("Umbravox", "MochiNet") and how
