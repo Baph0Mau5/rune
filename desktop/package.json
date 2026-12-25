@@ -1,7 +1,7 @@
 {
   "name": "rune-desktop",
   "productName": "Rune",
-  "version": "1.4.2",
+  "version": "1.4.3",
   "description": "Rune: wardriving with Sigil boards, Flippers, SDRs and LoRa",
   "main": "main.js",
   "author": {
