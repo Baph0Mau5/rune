@@ -19,6 +19,8 @@ import { eachCapture } from '../map/captures';
 import type { CapKind } from '../map/captures';
 import { DeviceNotes, boardModel, deviceKey, loadNotes, notesFor, rememberDevice } from './notes';
 import { distM, perDist, speed } from '../units';
+import { sdRunEnded, sdRunNote, sdRunStarted, startSdPulls } from '../boards/sdpull';
+import { claimBoard, isClaimed, releaseAllBoards } from '../boards/claims';
 
 export type DeviceRun = {
   key: string; name: string; kind: string; board: string; fw: string; notes: DeviceNotes;
@@ -113,6 +115,7 @@ function onLink() {
     if (run && L.up2 && !up) { const d = device(run, b, now); if (d) d.drops++; }
     L.up2 = up;
     if (!up) continue;
+    if (run) sdRunNote(b);
     if (run) {
       const d = device(run, b, now)!;
       d.wifi += inc(L.wifi, b.stat?.wifi);
@@ -142,15 +145,31 @@ export function noteSubGhz(address: string, kind: string) {
   if (d) d.subghz[kind] = (d.subghz[kind] ?? 0) + 1;
 }
 
+// Each connected board's run state as last seen since it connected (its first stat after
+// connecting is the baseline): stopped -> running while connected claims it (claims.ts).
+const lastRun = new Map<string, boolean>();
+function watchClaims() {
+  for (const b of Object.values(getLink().boards)) {
+    if (b.status !== 'connected') { lastRun.delete(b.address); continue; }
+    if (!b.statAt || !b.connectedAt || b.statAt < b.connectedAt) continue;   // no fresh reading yet
+    const run = !!b.run;
+    if (lastRun.get(b.address) === false && run) claimBoard(b.address);
+    lastRun.set(b.address, run);
+  }
+}
+/** The board is scanning for a Rune run (not just scanning by itself since it booted). */
+export const counts = (b: BoardLive) => !!b.run && isClaimed(b.address);
+
 function scanningNow() {
   const boards = Object.values(getLink().boards).filter((b) => b.status === 'connected');
   const sub = getSubGhz().sources;
-  return boards.some((b) => b.run) || Object.values(sub).some((s) => s.run && boards.some((b) => b.address === s.address));
+  return boards.some(counts) || Object.values(sub).some((s) => s.run && boards.some((b) => b.address === s.address));
 }
 
 // Time-based stats: once a second.
 function tick() {
   const now = Date.now();
+  watchClaims();
   const active = scanningNow();
   if (active) idleSince = 0;
   if (active && !state.current) begin(now);
@@ -162,14 +181,14 @@ function tick() {
     const d = device(run, b, now);
     if (!d) continue;
     d.connMs += 1000;
-    const scanning = !!b.run || !!sub[b.address]?.run;
+    const scanning = counts(b) || !!sub[b.address]?.run;
     if (!scanning) continue;
     d.runMs += 1000;
     if (b.gps && b.gps.fix > 0) {
       d.fixMs += 1000; d.satsSum += b.gps.sats; d.satsN++; d.satsMax = Math.max(d.satsMax, b.gps.sats);
       if (b.gps.spd < 70) d.maxSpd = Math.max(d.maxSpd, b.gps.spd); // a glitch can report silly speeds
     }
-    if (b.run && b.stat?.ch) d.channels[String(b.stat.ch)] = (d.channels[String(b.stat.ch)] ?? 0) + 1;
+    if (counts(b) && b.stat?.ch) d.channels[String(b.stat.ch)] = (d.channels[String(b.stat.ch)] ?? 0) + 1;
   }
   const f = bestFix();
   if (f) {
@@ -193,6 +212,7 @@ function begin(now: number) {
   state = { ...state, current: { id: stamp(now), started: now, ended: null, distanceM: 0, driveRows: 0, subghzTotal: 0, devices: {} } };
   lastPos = null;
   planes = new Set();
+  sdRunStarted();
   // Baselines are the last readings: only what grows from here counts toward this run.
   onLink();
   notify();
@@ -202,6 +222,7 @@ function end(at: number) {
   const run = state.current;
   if (!run) return;
   run.ended = at;
+  releaseAllBoards();
   run.subghzTotal = Object.values(run.devices).reduce((a, d) => a + Object.entries(d.subghz).reduce((x, [k, n]) => x + (k === 'activity' ? 0 : n), 0), 0);
   // The notes as they stood at the end of the run go with it.
   for (const d of Object.values(run.devices)) d.notes = notesFor(d.key);
@@ -209,6 +230,8 @@ function end(at: number) {
   state = { ...state, current: null, past: [run, ...state.past.filter((r) => r.id !== run.id).map(summaryOf)] };
   persist(run, true);
   notify();
+  // Which SD files each board wrote during the run, for the review's "check for missed rows?" (boards/sdpull.ts).
+  sdRunEnded(run.id, run.started);
 }
 
 /** End the current run now instead of waiting for the grace period. */
@@ -272,6 +295,7 @@ export function startRuns() {
   if (started) return;
   started = true;
   loadNotes();
+  startSdPulls();
   subscribeLink(() => onLink());
   setInterval(tick, 1000);
   loadPast();

@@ -25,10 +25,12 @@ async function wifi() {
   let names = [];
   try { names = fs.readdirSync('/sys/class/net').filter((n) => fs.existsSync(`/sys/class/net/${n}/phy80211`)); } catch { return []; }
   const defaultIf = (read('/proc/net/route') || '').split('\n').slice(1).map((l) => l.split('\t')).find((f) => f[1] === '00000000');
-  return Promise.all(names.map(async (name) => {
+  // Kismet and the Wi-Fi helper add and remove monitor interfaces (…mon) at any moment: one that
+  // is gone by the time it is read is skipped, not an error for the whole snapshot.
+  const all = await Promise.all(names.map(async (name) => {
     const base = `/sys/class/net/${name}`;
-    const dev = fs.realpathSync(path.join(base, 'device'));
-    const phy = path.basename(fs.realpathSync(path.join(base, 'phy80211')));
+    let dev, phy;
+    try { dev = fs.realpathSync(path.join(base, 'device')); phy = path.basename(fs.realpathSync(path.join(base, 'phy80211'))); } catch { return null; }
     const usb = /\/usb\d/.test(dev);
     const ids = usb ? usbIds(dev) : null;
     let driver = null;
@@ -45,6 +47,7 @@ async function wifi() {
       link: !!defaultIf && defaultIf[0] === name,
     };
   }));
+  return all.filter(Boolean);
 }
 
 function sdrs() {
@@ -94,7 +97,8 @@ async function kismet() {
 let send = () => {}, last = '';
 async function snapshot() { return { wifi: await wifi(), sdr: sdrs(), kismet: await kismet(), at: Date.now() }; }
 async function poll() {
-  const s = await snapshot();
+  let s;
+  try { s = await snapshot(); } catch (e) { console.error(`[radios] ${e && e.message || e}`); return; }
   const key = JSON.stringify({ ...s, at: 0 });
   if (key !== last) { last = key; send(s); }
 }

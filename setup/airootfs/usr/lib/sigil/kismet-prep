@@ -15,7 +15,11 @@ sources() {
     for i in $(wifi_ifaces); do
       [ "$i" = "$ctl" ] && continue
       [ "$i" = "$uplink" ] && continue
-      case "$i" in *mon) continue ;; esac   # Kismet's own monitor vifs
+      # Monitor vifs are never sources of their own: Kismet's <iface>mon, and Rune's runemon0, which
+      # rune-wifi is still taking down while this runs (its unit conflicts with Kismet's). Listing it
+      # made Kismet probe a vanishing interface and its linuxwifi helper die (2026-12-24).
+      case "$i" in *mon|*mon[0-9]*) continue ;; esac
+      iw dev "$i" info 2>/dev/null | grep -q 'type monitor' && continue
       # CAPTURE_WIFI_IFACES: all (default) | usb (USB adapters only) | a space/comma list of names
       case "${CAPTURE_WIFI_IFACES:-all}" in
         all) ;;

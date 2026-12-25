@@ -37,6 +37,8 @@ const run = (cmd, args, timeout = 20000) => new Promise((resolve) =>
 const systemctl = (...a) => run('systemctl', ['--no-ask-password', ...a]);
 const unitActive = async (u) => (await systemctl('is-active', u)).out === 'active';
 const unitInstalled = async (u) => (await systemctl('show', u, '-p', 'LoadState', '--value')).out === 'loaded';
+// Kismet starting counts too: its Conflicts= is what stopped the helper.
+const kismetOwnsWifi = async () => ['active', 'activating', 'reloading'].includes((await systemctl('is-active', 'sigil-kismet.service')).out);
 
 // The USB adapter Rune captures with: monitor-capable, USB, not the network link (radios.js does the same).
 function captureIface() {
@@ -92,6 +94,10 @@ function connectHelper(tries = 40) {
 let recovering = false;
 async function recoverHelper() {
   if (recovering) return;
+  // Starting Kismet (This PC) stops the helper through the units' Conflicts=. That is a hand-over,
+  // not a reset: restarting the helper here stopped Kismet again a second later (2026-12-24, three
+  // tries in a row), so let Kismet keep the adapter.
+  if (await kismetOwnsWifi()) { handOverToKismet(); return; }
   recovering = true;
   state.wifi.error = 'adapter reset: reconnecting…';
   pushState();
@@ -103,6 +109,7 @@ async function recoverHelper() {
   for (let i = 0; i < 8 && state.wifi.running; i++) {
     await new Promise((r) => setTimeout(r, i === 0 ? 1000 : 2000));
     if (!state.wifi.running) break;
+    if (await kismetOwnsWifi()) { recovering = false; resumeBle(); handOverToKismet(); return; }
     const r = await systemctl('restart', WIFI_UNIT);
     if (r.ok) {
       try { await connectHelper(); state.wifi.error = null; state.wifi.resets = (state.wifi.resets || 0) + 1; pushState(); recovering = false; resumeBle(); return; } catch { /* try again */ }
@@ -111,6 +118,11 @@ async function recoverHelper() {
   recovering = false;
   resumeBle();
   if (state.wifi.running) { state.wifi.running = false; state.wifi.error = 'the Wi-Fi helper stopped and did not come back (journalctl -u rune-wifi@*)'; pushState(); }
+}
+
+function handOverToKismet() {
+  state.wifi = { ...state.wifi, running: false, error: 'Kismet took the Wi-Fi adapter (This PC): stop Kismet to capture with Rune again', status: null };
+  pushState();
 }
 
 // ------------------------------------------------------------------ Wi-Fi: NetworkManager scans

@@ -11,6 +11,7 @@ import { useAlerts } from '../alerts/views';
 import { getOsint, KIND_COLOR, KIND_LABEL, KINDS, Kind, Layers, loadOsint, osintSupported, OsintState, search, select, sightingsOf, subscribeOsint, toggleLayer } from './store';
 import { coords, deviceName, mac } from '../privacy';
 import { logDir } from '../logroot';
+import { MergePanel } from './merge';
 
 export function useOsint(): OsintState {
   const [s, setS] = useState(getOsint());
@@ -188,6 +189,7 @@ export function OsintSourcesView() {
         </View>
         <Body mute small>Somewhere else? Start Rune with RUNE_MASTER_LOG set to the folder that holds master.csv. Rune also looks in ~/Work/sigil/master-log, {logDir('master-log')} and the SIGIL drive.</Body>
       </Panel>
+      <MergePanel />
       <Panel flex={1.4}>
         <Heading>{`FILES · ${d?.sources.length ?? 0}`}</Heading>
         {(d?.sources ?? []).map((x, i) => (

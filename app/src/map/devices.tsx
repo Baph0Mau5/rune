@@ -6,6 +6,7 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Body, HudButton, Leader, Tag } from '../hudkit';
 import { MONO, MONO_MED, useTheme } from '../ui';
 import { connected, sendTo, startDrive, stopDrive, subghzCommand } from '../boards/link';
+import { claimBoard } from '../boards/claims';
 import { useLink } from '../boards/views';
 import type { BoardLive } from '../boards/types';
 import { useSubGhz } from '../subghz/views';
@@ -55,7 +56,7 @@ function Counts({ caps, src }: { caps: CaptureState; src: string }) {
 // Sigil board: start/stop, which radios scan, and the Wi-Fi band.
 function SigilSettings({ b }: { b: BoardLive }) {
   const band = b.info?.band ?? '';
-  const scan = (wifi: boolean, ble: boolean) => sendTo(b.address, JSON.stringify({ cmd: 'scan', wifi, ble }));
+  const scan = (wifi: boolean, ble: boolean) => (claimBoard(b.address), sendTo(b.address, JSON.stringify({ cmd: 'scan', wifi, ble })));
   return (
     <View style={{ gap: 6 }}>
       <View style={v.row}>

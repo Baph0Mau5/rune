@@ -17,7 +17,7 @@ import { startTrack } from './track';
 import { LastRunCard } from '../devices/views';
 import { useRadios } from '../radios/views';
 import { useAdsb } from '../adsb/views';
-import { altText, label as acLabel, runAdsb, typeText } from '../adsb/store';
+import { adsbSupported, altText, label as acLabel, runAdsb, typeText } from '../adsb/store';
 import type { Aircraft } from '../adsb/store';
 import { FeedState, getFeed, subscribeFeed } from './feed';
 import type { BoardLive } from '../boards/types';
@@ -225,13 +225,19 @@ export function DriveLive() {
   const ad = useAdsb();
   const adsbOn = !!ad.status?.running;
   const adsbReady = !!ad.status?.installed && (ad.status?.present ?? []).some((p) => p.kind !== 'portapack');
+  // Start everything asks the desktop side for LoRa and ADS-B whenever they could be there: the
+  // page's copy of the SDR list is read once at launch (an RTL-SDR whose rail came up later was
+  // missing, so ADS-B was skipped) and LoRa's install state is unknown until the first poll.
+  // The desktop side checks for itself and reports what it could not start.
+  const adsbMaybe = adsbSupported() && ad.status?.installed !== false;
+  const loraMaybe = lora.supported && lora.installed !== false;
   const anyRun = running.length > 0 || scanning.length > 0 || capOn || loraOn || adsbOn;
 
   const startAll = () => {
     live.forEach((b) => startDrive(b.address)); flippers.forEach((b) => subghzCommand(b.address, 'start'));
     if (pcRadios && !capOn) runCapture(true);
-    if (lora.installed && !loraOn) runLora(true);
-    if (adsbReady && !adsbOn) runAdsb(true);
+    if (loraMaybe && !loraOn) runLora(true);
+    if (adsbMaybe && !adsbOn && !ad.busy) runAdsb(true);
   };
   const stopAll = () => {
     live.forEach((b) => stopDrive(b.address)); flippers.forEach((b) => subghzCommand(b.address, 'stop'));

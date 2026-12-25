@@ -27,6 +27,8 @@ import { audioLatencyMs, fillSfx, playSfx, primeAudio } from '../sound';
 import type { Sfx } from '../sound';
 import { distM } from '../units';
 import { goTo } from '../nav';
+import { checkRunSd, getSdPulls, getSdRuns, hasSdCheck, subscribeSdPulls, subscribeSdRuns } from '../boards/sdpull';
+import { resultText } from '../boards/sdviews';
 
 type Tally = { id: string; label: string; sub: string; n: number; color: string; glyph: string };
 type KindCount = { id: KindId; label: string; color: string; n: number };
@@ -171,6 +173,12 @@ export async function uploadRun(run: Run) {
     let s = await b.state();
     const ready = (s.services || []).filter((x: any) => x.ready);
     if (!ready.length) { setUp({ phase: 'error', text: 'No upload keys yet: Settings › API Keys.' }); return; }
+    // A missed-logs check still copying this run's SD files: they go up in this same send.
+    if (getSdRuns()[run.id]?.checking) {
+      setUp({ phase: 'waiting', text: 'Queued: copying the boards\' SD logs first, then it sends.' });
+      await checkRunSd(run.id);
+      s = await b.state();
+    }
     for (;;) {
       const open = (s.files || []).filter((f: any) => f.writing && f.mtime >= run.started - 60000);
       if (!open.length) break;
@@ -234,6 +242,65 @@ function plan(d: Debrief) {
 type XpClock = { start: number | null; fill: number; gains: number };
 const xpDone = (X: XpClock) => (X.start == null ? Infinity : X.start + X.fill + X.gains * 140 + 300);
 
+// ---------------------------------------------------------------- missed rows (user, 2026-12-24)
+// At the end of the review: "check the boards' SD cards for missed rows?" B (or Y) copies this run's
+// SD files over Bluetooth (boards/sdpull.ts), adds the rows a service never got to the uploads, then
+// uploads everything in one send. C (the card goes into a reader later) and N leave the run under
+// SIGINT > Uploads > Missed rows, where either way can be chosen.
+type SdAnswer = 'yes' | 'card' | 'no';
+const sdAnswer = new Map<string, SdAnswer>();
+function answerSd(run: Run, a: SdAnswer) {
+  sdAnswer.set(run.id, a);
+  if (a === 'yes') checkRunSd(run.id).then(() => uploadRun(run));
+}
+const sdKey = (k: string): SdAnswer | null => (k === 'b' || k === 'y' ? 'yes' : k === 'c' ? 'card' : k === 'n' ? 'no' : null);
+const pad4 = (n: number) => String(n).padStart(4, '0');
+function SdCard({ run, ask }: { run: Run; ask: boolean }) {
+  const t = useTheme();
+  const a = sdAnswer.get(run.id);
+  const r = getSdRuns()[run.id];
+  if (!ask && !a) return null;
+  const btn = (label: string, primary: boolean, on: () => void, k: string) => React.createElement('button', {
+    key: k, onClick: (ev: any) => { ev.stopPropagation(); on(); },
+    style: { border: 0, cursor: 'pointer', padding: '7px 12px', fontFamily: MONO_MED, fontSize: 11, letterSpacing: 1.5, background: primary ? t.acc : '#2A2A31', color: primary ? t.ink : t.fg },
+  }, label);
+  let title = '', lines: string[] = [], buttons: React.ReactNode = null;
+  if (ask) {
+    const nb = r ? Object.keys(r.boards).length : 0;
+    title = 'CHECK BOARDS\' SD CARDS FOR MISSED ROWS?';
+    lines = [
+      `Finds the rows of this run's log files on ${nb} board${nb === 1 ? '' : 's'} that WiGLE, WDG or WarDrift never got from you and adds them to the uploads.`,
+      'B · Bluetooth now: the card stays in, but slow (about a minute a file) and the board must stay on and linked; then uploads it all.',
+      'C · SD card later: fast, works with the board off; turn it off, take the card out and use a card reader.',
+    ];
+    buttons = div({ display: 'flex', gap: 8, flexWrap: 'wrap' }, [
+      btn('B ▸ BLUETOOTH NOW', true, () => answerSd(run, 'yes'), 'b'),
+      btn('C ▸ SD CARD LATER', false, () => answerSd(run, 'card'), 'c'),
+      btn('N ▸ NOT NOW', false, () => answerSd(run, 'no'), 'n'),
+    ], 'bt');
+  } else if (a === 'card') {
+    title = 'MISSED ROWS FROM THE CARD';
+    lines = ['Turn the board off, put its SD card in a reader on this PC, then SIGINT › Uploads › Missed rows › From the card.'];
+  } else if (a === 'no') {
+    title = 'MISSED ROWS';
+    lines = ['Check any time under SIGINT › Uploads › Missed rows, over Bluetooth or from the card.'];
+  } else if (r?.checking) {
+    title = 'CHECKING SD CARDS…';
+    const p = getSdPulls();
+    lines = Object.keys(r.boards).map((ad) => { const x = p[ad]; const j = x?.job; return `${x?.board ?? r.boards[ad].board}: ${j ? `file ${pad4(j.file)} ${j.size ? Math.min(99, Math.floor((j.got / j.size) * 100)) : 0}%` : x?.unsupported ? 'needs a firmware update' : x?.queue.length ? 'waiting' : 'done'}`; });
+  } else if (r?.result) {
+    title = 'SD CARDS CHECKED';
+    lines = [resultText(r.result)];
+  } else return null;
+  return div({ position: 'absolute', left: '50%', bottom: 40, transform: 'translateX(-50%)', width: 'min(760px, 90%)', background: '#101016', border: `1px solid ${t.acc}`, padding: '12px 14px', display: 'flex', gap: 14, alignItems: 'center', zIndex: 2 } as React.CSSProperties, [
+    div({ flex: 1, minWidth: 0 }, [
+      div({ fontFamily: SANS_BOLD, fontSize: 14, color: t.fg, marginBottom: 3 }, title, 'tt'),
+      ...lines.map((l, i) => div({ fontFamily: MONO, fontSize: 10, lineHeight: '14px', color: t.sub }, l, `l${i}`)),
+    ], 'tx'),
+    buttons,
+  ], 'sd');
+}
+
 function Overlay({ d }: { d: Debrief }) {
   const t = useTheme();
   const u = useUpload();
@@ -296,26 +363,38 @@ function Overlay({ d }: { d: Debrief }) {
   const skipRef = useRef(skip); skipRef.current = skip;
   const celebRef = useRef(celeb); celebRef.current = celeb;
   const eRef = useRef(e); eRef.current = e;
+  // The missed-logs question waits for the end of the review, and holds the review open until answered.
+  const [, redraw] = useState(0);
+  useEffect(() => { const a = subscribeSdRuns(() => redraw((x) => x + 1)); const b = subscribeSdPulls(() => redraw((x) => x + 1)); return () => { a(); b(); }; }, []);
+  const askSd = (at: number) => at >= P.end && hasSdCheck(dRef.current.run.id) && !sdAnswer.has(dRef.current.run.id);
+  const ask = !celeb && askSd(e);
   useEffect(() => {
     const key = (ev: KeyboardEvent) => {
       if (celebRef.current) return; // the level-up card takes this key
       ev.preventDefault(); ev.stopPropagation();
       if (ev.repeat) return;
-      if (ev.key.toLowerCase() === 'u' && eRef.current >= P.R) { uploadRun(dRef.current.run); return; }
+      const k = ev.key.toLowerCase();
+      if (askSd(eRef.current)) {
+        const a = sdKey(k);
+        if (a) { answerSd(dRef.current.run, a); redraw((x) => x + 1); }
+        return;
+      }
+      if (k === 'u' && eRef.current >= P.R) { uploadRun(dRef.current.run); return; }
       skipRef.current();
     };
     window.addEventListener('keydown', key, true);
     return () => window.removeEventListener('keydown', key, true);
   }, []);
 
-  const hint = e < P.end ? 'ANY KEY ▸ SKIP' : d.counting && !d.xp ? 'COUNTING XP · ANY KEY ▸ CLOSE' : 'ANY KEY ▸ CONTINUE';
+  const hint = ask ? 'B ▸ BLUETOOTH · C ▸ SD CARD · N ▸ NOT NOW' : e < P.end ? 'ANY KEY ▸ SKIP' : d.counting && !d.xp ? 'COUNTING XP · ANY KEY ▸ CLOSE' : 'ANY KEY ▸ CONTINUE';
   return React.createElement('div', {
-    onClick: () => { if (!celeb) skip(); },
+    onClick: () => { if (!celeb && !ask) skip(); },
     role: 'dialog', 'aria-label': 'War drive breakdown',
     style: { position: 'absolute', left: 0, top: 0, right: 0, bottom: 0, zIndex: 110, background: 'rgba(6,6,8,0.975)', overflow: 'hidden', cursor: 'default', userSelect: 'none' },
   }, [
     e < BANNER ? <Banner key="b" e={Math.max(0, e)} d={d} /> : e < P.R ? <Threat key="t" e={e - BANNER} n={P.cams} adverts={d.flockAdverts} /> : <Report key="r" e={e - P.R} d={d} P={P} X={X} u={u} flash={clock.current.flash - P.R} />,
     celeb && levels ? <Celebration key="c" from={levels.from} to={levels.to} onDone={() => setCelebDone(true)} /> : null,
+    !celeb && e >= P.end ? <SdCard key="sd" run={d.run} ask={ask} /> : null,
     div({ position: 'absolute', right: 18, bottom: 12, fontFamily: MONO, fontSize: 10, letterSpacing: 1.5, color: t.mute }, hint, 'k'),
   ]);
 }

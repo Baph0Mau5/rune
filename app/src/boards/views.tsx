@@ -12,6 +12,7 @@ import {
   stopDrive, subscribeLink,
 } from './link';
 import { BoardThumb } from '../profile/art';
+import { SdPullLine } from './sdviews';
 import { artBoard, capacityText, deviceName, prettyBoard } from './names';
 import { speed, useUnits } from '../units';
 import { coords, mac, macTail } from '../privacy';
@@ -395,6 +396,7 @@ export function DriveView() {
                 ? <Big label="ROWS LOGGED" value={n0(b.logged ?? 0)} sub="in Rune's log" />
                 : <Big label="ROWS LOGGED" value={n0(b.sd?.rows)} sub={b.sd ? (b.sd.state === 'ready' || b.sd.on ? `file ${b.sd.file}` : b.sd.state) : b.info && !b.info.sd ? 'no SD card' : ''} />}
             </View>
+            {b.kind !== 'biscuit' ? <SdPullLine address={b.address} /> : null}
             <Leader label="GPS" value={gpsText(b)} />
             {b.gps && b.gps.fix > 0 ? <Leader label="Speed" value={speed(b.gps.spd)} /> : null}
             {b.kind !== 'biscuit' ? <Leader label="Channel" value={b.stat ? String(b.stat.ch) : '—'} /> : null}

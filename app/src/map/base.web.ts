@@ -25,6 +25,30 @@ if (MaplibreGL && !MaplibreGL.prototype._runeGuarded) {
       this._glMap.jumpTo({ center, zoom: zoom - 1 });
     }, this);
   };
+  // Its _pinchZoom (every touch-pinch step) also calls jumpTo with no checks. When the GL map has
+  // no size yet (a History map pinched before its first resize) MapLibre's view matrix cannot be
+  // inverted and _calcMatrices throws "reading '0'", which took down the page on 2026-12-24.
+  // Size the GL map first, skip the step if it is still empty; zoomend re-syncs it either way.
+  MaplibreGL.prototype._pinchZoom = function () {
+    if (!this._map || !this._glMap) return;
+    const tr = this._glMap.transform;
+    if (tr && (!tr.width || !tr.height)) { this._resizeContainer?.(); this._glMap.resize(); }
+    if (tr && (!tr.width || !tr.height)) return;
+    const zoom = this._map.getZoom();
+    if (!Number.isFinite(zoom)) return;
+    try { this._glMap.jumpTo({ zoom: zoom - 1, center: this._map.getCenter() }); } catch { /* re-synced on zoomend */ }
+  };
+  // _update (every move and redraw) reaches the same jumpTo through _transformGL. A run map in the
+  // drive review or History updated before its first layout throws the same "reading '0'" (seen
+  // 2026-12-24 at the end of a drive). Same check; the next update draws it once it has a size.
+  const transformGL = MaplibreGL.prototype._transformGL;
+  if (typeof transformGL === 'function') MaplibreGL.prototype._transformGL = function (this: any, gl: any) {
+    if (!this._map || !gl) return;
+    const tr = gl.transform;
+    if (tr && (!tr.width || !tr.height)) { this._resizeContainer?.(); gl.resize(); }
+    if (tr && (!tr.width || !tr.height)) return;
+    try { return transformGL.call(this, gl); } catch { /* drawn on the next update */ }
+  };
 }
 
 // Leaflet 1.9.4's canvas renderer can run a queued redraw after the map that owned it closed (a page

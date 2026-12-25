@@ -63,17 +63,28 @@ const isWigle = (file) => { try { const fd = fs.openSync(file, 'r'); const b = B
 
 function logs() {
   const out = [];
-  const add = (dir, source) => {
+  // live: Rune's own drive logs grow while a run goes, so a recent one counts as still being written.
+  // Board SD upload copies are written whole at once: they can go up in the same send as the drive.
+  const add = (dir, source, live = false) => {
     for (const f of csvFiles(dir)) {
       let st; try { st = fs.statSync(f); } catch { continue; }
       if (!isWigle(f)) continue;
-      out.push({ file: f, name: path.basename(f), dir, source, size: st.size, mtime: st.mtimeMs, rows: rowCount(f, st), writing: Date.now() - st.mtimeMs < STILL_WRITING_MS });
+      out.push({ file: f, name: path.basename(f), dir, source, size: st.size, mtime: st.mtimeMs, rows: rowCount(f, st), writing: live && Date.now() - st.mtimeMs < STILL_WRITING_MS });
     }
   };
-  add(path.join(documents, 'Rune', 'drives'), 'Rune drive');
+  add(path.join(documents, 'Rune', 'drives'), 'Rune drive', true);
   const md = masterDir();
   if (md) add(path.join(md, 'pending-upload'), 'Master log, waiting');
+  for (const d of boardUploadDirs()) add(d, `${path.basename(path.dirname(d))} SD log`);
   return out;
+}
+
+// Upload files made from a board's SD log copied at the end of a run (boards/sdpull.ts), only when
+// the user said yes: Documents/Rune/board-logs/<board>/pending-upload/. Receipts go in the
+// uploads.json there, where sdmerge looks for them when that board's folder is merged.
+function boardUploadDirs() {
+  const root = path.join(documents, 'Rune', 'board-logs');
+  try { return fs.readdirSync(root).map((b) => path.join(root, b, 'pending-upload')).filter((d) => fs.existsSync(d)); } catch { return []; }
 }
 
 // ---------- receipts ----------
@@ -466,7 +477,7 @@ function receiptCounts() {
   const out = {};
   const name = (svc) => (svc === 'wdg' ? 'wdgwars' : svc);
   const md = masterDir();
-  for (const dir of [path.join(documents, 'Rune', 'drives'), ...(md ? [path.join(md, 'pending-upload')] : [])]) {
+  for (const dir of [path.join(documents, 'Rune', 'drives'), ...(md ? [path.join(md, 'pending-upload')] : []), ...boardUploadDirs()]) {
     for (const per of Object.values(readDb(dir).files || {})) for (const [svc, e] of Object.entries(per || {})) if (e?.uploaded && !e.duplicate) out[name(svc)] = (out[name(svc)] || 0) + 1;
   }
   return out;

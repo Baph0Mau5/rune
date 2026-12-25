@@ -992,6 +992,7 @@ static void handle_line(char *line) {
                 else if (!strncmp(line, "set ", 4)) cmd_set(line + 4);
                 else if (!strcmp(line, "upload") || !strncmp(line, "upload ", 7)) cmd_upload(line + 6);
                 else if (!strcmp(line, "logs")) upload_emit_logs();
+                else if (!strncmp(line, "logget ", 7)) { char *e; long no = strtol(line + 7, &e, 10); upload_emit_log_get((int)no, strtol(e, NULL, 10)); }
                 else if (!strncmp(line, "log ", 4)) upload_emit_log(atoi(line + 4));
                 else if (!strncmp(line, "logdel ", 7)) upload_emit_log_delete(atoi(line + 7));
                 else if (!strcmp(line, "cluster")) cmd_cluster("");

@@ -6,6 +6,8 @@ import { Fix, beginDrive, endDrive, getDrive, logRow, wigleAuth } from './drivel
 import { flipperBoards, idFromBle, noteFlipperBoard } from './bridge';
 import { addSubGhzFind, dropSubGhzSource, setSubGhzStatus } from '../subghz/store';
 import { dropFlipperLogs, onFlipperLogLine } from '../subghz/pull';
+import { onSdPullLine } from './sdpull';
+import { claimBoard, releaseBoard } from './claims';
 import { noteAp } from '../drive/feed';
 import { dropLoraBoard, getBoardLora, onBoardLoraLine } from '../lora/boards';
 import { noteCapture } from '../map/captures';
@@ -378,6 +380,8 @@ function onLine(address: string, raw: string) {
   const p: Partial<BoardLive> = { heardAt: now };
   // SD-card logs from a Flipper (subghz/pull.ts): file lists and pulled chunks, kept out of the board log.
   if (typeof j.t === 'string' && j.t.startsWith('sg') && onFlipperLogLine(address, j)) { patch(address, p); return; }
+  // SD logs copied at the end of a run (boards/sdpull.ts): kept out of the board log too.
+  if ((j.t === 'logchunk' || j.t === 'logpart' || j.t === 'log' || j.t === 'logs') && onSdPullLine(address, j)) { patch(address, p); return; }
   // LoRa (boards with an SX1262): nodes and radio settings, kept in lora/boards.ts.
   if ((j.t === 'lora' || j.t === 'lorastat' || j.t === 'loranode') && onBoardLoraLine(address, b.name, j)) { patch(address, p); return; }
   switch (j.t) {
@@ -465,10 +469,12 @@ const isBiscuit = (a: string) => state.boards[a]?.kind === 'biscuit';
 /** Start a board. Rune's own drive log starts with the first board that has no positioned log of its own. */
 /** Start a board. A Biscuit-path board can be given its wardrive command (CMD:wardrive: is 2.4 GHz only, CMD:wardrive5g: 5 GHz only). */
 export const startDrive = (a: string, biscuitCmd: 'CMD:wardriveall:' | 'CMD:wardrive:' | 'CMD:wardrive5g:' = 'CMD:wardriveall:') => {
+  claimBoard(a);
   if (isBiscuit(a)) { beginDrive('biscuits'); patch(a, { bcount: { wifi: 0, ble: 0, flock: 0 }, logged: 0, hist: [], rate: undefined, wantRun: true, resumes: 0, wantCmd: biscuitCmd }); }
   return sendTo(a, isBiscuit(a) ? biscuitCmd : 'scan');
 };
 export const stopDrive = async (a: string) => {
+  releaseBoard(a);
   await sendTo(a, isBiscuit(a) ? 'CMD:stopscan:' : 'stop');
   if (isBiscuit(a)) patch(a, { run: false, wantRun: false });
   // The drive log ends when no Biscuit is running any more.

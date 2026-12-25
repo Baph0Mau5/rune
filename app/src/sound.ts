@@ -7,6 +7,7 @@
 import { useEffect, useState } from 'react';
 import { subscribeAlerts } from './alerts/store';
 import { connected, subscribeLink } from './boards/link';
+import { counts } from './devices/runs';
 
 export type Cue = 'alert' | 'message' | 'drive' | 'driveEnd' | 'upload';
 export type CueSetting = 'alert' | 'message' | 'drive' | 'upload';
@@ -93,10 +94,10 @@ export function startSoundCues() {
     first = false;
     if (fresh) playCue('alert');
   });
-  // Drive: any connected board starting or stopping its run.
+  // Drive: a connected board starting or stopping a Rune run (not one scanning by itself since boot).
   let driving: boolean | null = null;
   subscribeLink((lk) => {
-    const d = connected(lk).some((b) => b.run);
+    const d = connected(lk).some(counts);
     if (driving !== null && d !== driving) playCue(d ? 'drive' : 'driveEnd');
     driving = d;
   });

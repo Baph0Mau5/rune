@@ -2,10 +2,11 @@
 // logs, ADS-B aircraft), sent from here (desktop/uploads.js, desktop/adsb-upload.js), and your
 // accounts on WDGWars (gang) and WarDrift (character, armor, team). Keys: Settings > API Keys.
 import React, { useEffect, useState } from 'react';
-import { Image, StyleSheet, Text, View } from 'react-native';
+import { Image, Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { Body, Col, Heading, HudButton, Leader, Panel, Screen, Tag, useDense } from '../hudkit';
 import { MONO, MONO_MED, useTheme, accA } from '../ui';
 import { HIDDEN, usePrivacy } from '../privacy';
+import { MissedLogs } from '../boards/sdviews';
 
 type Per = { status: 'done' | 'waiting' | 'failed' | 'writing' | 'empty' | 'big'; text?: string };
 type LogFile = { file: string; name: string; source: string; rows: number; size: number; mtime: number; writing: boolean; per: Record<string, Per> };
@@ -123,6 +124,18 @@ function WdgCard({ a }: { a?: Account }) {
   );
 }
 
+/** One line for an account on the narrow layout. */
+function AccountLine({ name, a, what }: { name: string; a?: Account; what: (a: Account) => string }) {
+  const t = useTheme();
+  const priv = usePrivacy();
+  return (
+    <View style={{ gap: 1 }}>
+      <Text style={[v.label, { color: t.mute }]}>{name.toUpperCase()}</Text>
+      <Text style={[v.file, { color: a?.ok ? t.fg : t.mute }]} numberOfLines={2}>{!a ? 'Asking…' : !a.ok ? (a.text ?? 'Not signed in') : priv ? 'Signed in' : what(a) || 'Signed in'}</Text>
+    </View>
+  );
+}
+
 function WardriftCard({ a }: { a?: Account }) {
   const t = useTheme();
   const priv = usePrivacy();
@@ -164,6 +177,9 @@ function WardriftCard({ a }: { a?: Account }) {
 export function UploadsView() {
   const t = useTheme();
   const dense = useDense();
+  // The full account cards get their own column only on a wide window; on the uConsole (1024 wide) they
+  // shrink to a line each under the logs, so every panel fits without scrolling (user, 2026-12-24).
+  const wide = useWindowDimensions().width >= 1280;
   const { s, error, act } = useUploads();
   const acc = useAccounts();
   const b = bridge();
@@ -174,47 +190,44 @@ export function UploadsView() {
   const busy = !!s?.busy || !!s?.adsb.busy;
   return (
     <Screen>
-      <Col>
-        <Panel>
-          <Heading>SEND</Heading>
-          <Body small>{s ? `${waitingLogs} log${waitingLogs === 1 ? '' : 's'} and ${waitingAc.toLocaleString()} aircraft sightings still to send.` : 'Reading the logs…'}</Body>
-          <View style={v.row}><HudButton primary label={busy ? 'Uploading…' : 'Upload everything'} disabled={busy || !s} onPress={() => act(() => b.run())} /></View>
-          {s?.progress ? <Body small>{`${s.progress.service}: ${s.progress.file} (${s.progress.done + 1} of ${s.progress.total})`}</Body> : null}
-          {error ? <Body bad small>{error}</Body> : null}
-          <Body mute small>Each log goes once to each service with a key (Settings &gt; API Keys). A drive still being recorded waits until it stops.</Body>
-        </Panel>
-        <Panel>
-          <Heading>WI-FI + BLUETOOTH</Heading>
-          {(s?.services ?? []).map((x) => {
-            const r = s?.lastRun[x.id];
-            return (
-              <View key={x.id} style={{ gap: 2 }}>
-                <View style={v.svc}>
-                  <Text style={[v.svcName, { color: x.ready ? t.fg : t.mute }]} numberOfLines={1}>{x.name}</Text>
-                  {x.ready ? <Tag kind={s?.pending[x.id] ? 'plain' : 'lime'}>{s?.pending[x.id] ? `${s.pending[x.id]} WAITING` : 'UP TO DATE'}</Tag> : <Tag>NO KEY</Tag>}
-                  {x.ready && s?.pending[x.id] ? <HudButton label="Send" disabled={busy} onPress={() => act(() => b.run(x.id))} /> : null}
-                </View>
-                {r ? <Body small bad={!r.ok} good={r.ok}>{`${when(r.at)}: ${r.text}`}</Body> : null}
+      {/* One panel for everything that sends, so it fits without scrolling (user, 2026-12-24). */}
+      <Panel flex={1}>
+        <Heading>SEND</Heading>
+        <Body small>{s ? `${waitingLogs} log${waitingLogs === 1 ? '' : 's'} and ${waitingAc.toLocaleString()} aircraft sightings still to send.` : 'Reading the logs…'}</Body>
+        <View style={v.row}><HudButton primary label={busy ? 'Uploading…' : 'Upload everything'} disabled={busy || !s} onPress={() => act(() => b.run())} /></View>
+        {s?.progress ? <Body small>{`${s.progress.service}: ${s.progress.file} (${s.progress.done + 1} of ${s.progress.total})`}</Body> : null}
+        {error ? <Body bad small>{error}</Body> : null}
+        <Text style={[v.label, { color: t.mute, marginTop: 4 }]}>WI-FI + BLUETOOTH</Text>
+        {(s?.services ?? []).map((x) => {
+          const r = s?.lastRun[x.id];
+          return (
+            <View key={x.id} style={{ gap: 2 }}>
+              <View style={v.svcLine}>
+                <Text style={[v.svcSmall, { color: x.ready ? t.fg : t.mute }]} numberOfLines={1}>{x.name}</Text>
+                {x.ready ? <Tag kind={s?.pending[x.id] ? 'plain' : 'lime'}>{s?.pending[x.id] ? `${s.pending[x.id]} WAITING` : 'UP TO DATE'}</Tag> : <Tag>NO KEY</Tag>}
+                {x.ready && s?.pending[x.id] ? <Pressable accessibilityRole="button" disabled={busy} onPress={() => act(() => b.run(x.id))}><Text style={[v.sendLink, { color: busy ? t.mute : t.acc }]}>SEND ›</Text></Pressable> : null}
               </View>
-            );
-          })}
-        </Panel>
-        <Panel>
-          <Heading>ADS-B AIRCRAFT</Heading>
-          {Object.entries(s?.adsb.pending ?? {}).map(([k, n]) => {
-            const r = s?.adsb.last[k];
-            return (
-              <View key={k} style={{ gap: 1 }}>
-                <Leader label={ADSB_NAME[k] ?? (s?.services.find((x) => x.id === k)?.name || 'Your endpoint')} value={`${n.toLocaleString()} waiting`} />
-                {r ? <Body small bad={!r.ok} good={r.ok}>{`${when(r.at)}: ${r.text}`}</Body> : null}
-              </View>
-            );
-          })}
-          {s?.adsb.last.all ? <Body small bad>{s.adsb.last.all.text}</Body> : null}
-          <View style={v.row}><HudButton label={s?.adsb.busy ? 'Uploading…' : 'Send aircraft'} disabled={busy} onPress={() => act(() => b.adsb())} /></View>
-          <Body mute small>Each aircraft's first sighting per UTC day. WarDrift only credits sightings under 72 hours old.</Body>
-        </Panel>
-      </Col>
+              {r && !r.ok ? <Body small bad>{`${when(r.at)}: ${r.text}`}</Body> : null}
+            </View>
+          );
+        })}
+        <Text style={[v.label, { color: t.mute, marginTop: 4 }]}>ADS-B AIRCRAFT</Text>
+        {Object.entries(s?.adsb.pending ?? {}).map(([k, n]) => {
+          const r = s?.adsb.last[k];
+          return (
+            <View key={k} style={{ gap: 1 }}>
+              <Leader label={ADSB_NAME[k] ?? (s?.services.find((x) => x.id === k)?.name || 'Your endpoint')} value={`${n.toLocaleString()} waiting`} />
+              {r && !r.ok ? <Body small bad>{`${when(r.at)}: ${r.text}`}</Body> : null}
+            </View>
+          );
+        })}
+        {s?.adsb.last.all ? <Body small bad>{s.adsb.last.all.text}</Body> : null}
+        <View style={v.row}><HudButton label={s?.adsb.busy ? 'Uploading…' : 'Send aircraft'} disabled={busy} onPress={() => act(() => b.adsb())} /></View>
+        <Body mute small>A drive still recording waits until it stops.</Body>
+      </Panel>
+      <MissedLogs flex={1.5} />
+      {wide
+        ? <>
       <Panel flex={dense ? 1.3 : 1.6}>
         <Heading>{`LOGS · ${s?.files.length ?? 0}`}</Heading>
         <Body mute small>{s ? `Rune's drives (${s.drives})${s.master ? ` and the master log's waiting board logs (${s.master}/pending-upload)` : '. No master log found: board logs on the SIGIL drive show up when it is plugged in.'}` : ''}</Body>
@@ -247,6 +260,36 @@ export function UploadsView() {
           <View style={v.row}><HudButton label={acc.busy ? 'Asking…' : 'Refresh accounts'} disabled={acc.busy} onPress={acc.reload} /></View>
         </Panel>
       </Col>
+          </>
+        : <Col flex={1.3}>
+        <Panel flex={2.6}>
+          <Heading>{`LOGS · ${s?.files.length ?? 0}`}</Heading>
+          <Body mute small>{s ? `Rune's drives (${s.drives})${s.master ? ` and the master log's waiting board logs (${s.master}/pending-upload)` : '. No master log found: board logs on the SIGIL drive show up when it is plugged in.'}` : ''}</Body>
+          {s && !s.files.length ? <Body mute>No Wi-Fi or Bluetooth logs yet.</Body> : null}
+          {(s?.files ?? []).map((f) => (
+            <View key={f.file} style={[v.log, { borderColor: Object.values(f.per).some((p) => p.status === 'failed') ? t.bad : accA(0.25) }]}>
+              <View style={v.svc}>
+                <Text style={[v.file, { color: t.fg }]} numberOfLines={1}>{f.name}</Text>
+                <Text style={[v.meta, { color: t.mute }]}>{`${f.rows.toLocaleString()} rows · ${(f.size / 1024).toFixed(0)} KB · ${f.source}`}</Text>
+              </View>
+              <View style={v.tags}>
+                {(s?.services ?? []).filter((x) => x.ready).map((x) => {
+                  const p = f.per[x.id];
+                  const st = STATUS[p?.status ?? 'waiting'];
+                  return <View key={x.id} style={v.tagCell}><Text style={[v.meta, { color: t.mute }]}>{x.name}</Text><Tag kind={st.kind}>{st.label}</Tag></View>;
+                })}
+              </View>
+              {Object.entries(f.per).filter(([, p]) => p.status === 'failed' && p.text).map(([k, p]) => <Body key={k} bad small>{p.text}</Body>)}
+            </View>
+          ))}
+        </Panel>
+          <Panel flex={1.55}>
+            <Heading>ACCOUNTS</Heading>
+            <AccountLine name="WDGWars" a={acc.a?.wdgwars} what={(x) => [x.user, x.gang ? `${x.gang.name}${x.gang.role ? ` (${x.gang.role})` : ''}` : ''].filter(Boolean).join(' · ')} />
+            <AccountLine name="WarDrift" a={acc.a?.wardrift} what={(x) => { const f = x.character?.fields ?? {}; const lv = Object.entries(f).find(([k]) => /^level$/i.test(k))?.[1]; return [x.character?.name ?? x.user, lv != null ? `Level ${lv}` : ''].filter(Boolean).join(' · '); }} />
+            <View style={v.row}><HudButton label={acc.busy ? 'Asking…' : 'Refresh accounts'} disabled={acc.busy} onPress={acc.reload} /></View>
+          </Panel>
+        </Col>}
     </Screen>
   );
 }
@@ -255,6 +298,9 @@ const v = StyleSheet.create({
   row: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, alignItems: 'center' },
   svc: { flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap' },
   svcName: { fontFamily: MONO_MED, fontSize: 14, flexShrink: 1, minWidth: 90 },
+  svcLine: { flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' },
+  svcSmall: { fontFamily: MONO_MED, fontSize: 12, minWidth: 64 },
+  sendLink: { fontFamily: MONO_MED, fontSize: 11, letterSpacing: 1, paddingVertical: 3 },
   log: { borderWidth: 1, borderLeftWidth: 3, padding: 8, gap: 4, backgroundColor: 'rgba(0,0,0,0.3)' },
   file: { fontFamily: MONO_MED, fontSize: 13, flexShrink: 1 },
   meta: { fontFamily: MONO, fontSize: 11 },

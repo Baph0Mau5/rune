@@ -110,6 +110,25 @@ def frequencies(phy, bands):
     return sorted(set([f for f in out if f < 5925] + (psc or six)))
 
 
+# 2.4 GHz 1 / 6 / 11: most APs sit there (2026-12-24 drive: 59% of finds from 24% of the airtime).
+PRIMARY = (2412, 2437, 2462)
+
+
+def schedule(freqs, every):
+    """Hop order: every channel once, with the next of 1 / 6 / 11 put in after each `every` others,
+    so those three come round every ~3 s instead of once a cycle. every=0: plain order."""
+    prim = [f for f in PRIMARY if f in freqs]
+    if every <= 0 or not prim:
+        return list(freqs)
+    others = [f for f in freqs if f not in prim]
+    out, k = list(prim), 0
+    for n, f in enumerate(others, 1):
+        out.append(f)
+        if n % every == 0:
+            out.append(prim[k % len(prim)]); k += 1
+    return out
+
+
 def channel(mhz):
     if mhz == 2484:
         return 14
@@ -268,7 +287,8 @@ class Helper:
         self.freqs = frequencies(self.phy, self.args.bands.split(","))
         if not self.freqs:
             raise RuntimeError("no tunable channels on %s" % self.phy)
-        log("capturing on %s (%s) via %s: %d channels" % (self.iface, self.phy, MON, len(self.freqs)))
+        self.order = schedule(self.freqs, self.args.primary_every)
+        log("capturing on %s (%s) via %s: %d channels, %d hops a cycle" % (self.iface, self.phy, MON, len(self.freqs), len(self.order)))
 
     def teardown(self):
         for cmd in self.restore:
@@ -280,7 +300,7 @@ class Helper:
         bad = set()
         i = 0
         while not self.stop.is_set():
-            mhz = self.freqs[i % len(self.freqs)]
+            mhz = self.order[i % len(self.order)]
             i += 1
             if mhz in bad:
                 continue
@@ -296,7 +316,8 @@ class Helper:
                     log("no channel could be tuned"); self.failed = True; self.stop.set()
                 continue
             self.stats["mhz"] = mhz
-            self.stop.wait(self.args.dwell / 1000)
+            # 6 GHz PSC: few APs, short beacon interval: a shorter stop there pays for 1 / 6 / 11.
+            self.stop.wait((self.args.dwell_6g if mhz >= 5925 else self.args.dwell) / 1000)
 
     def capture(self):
         s = socket.socket(socket.AF_PACKET, socket.SOCK_RAW, socket.htons(ETH_P_ALL))
@@ -390,6 +411,8 @@ def main():
     ap.add_argument("--iface", help="capture interface (default: the USB adapter that is not the network link)")
     ap.add_argument("--bands", default="2.4,5,6")
     ap.add_argument("--dwell", type=int, default=200, help="ms per channel")
+    ap.add_argument("--dwell-6g", type=int, default=120, help="ms per 6 GHz channel")
+    ap.add_argument("--primary-every", type=int, default=4, help="visit 2.4 GHz 1/6/11 after this many other channels (0: off)")
     ap.add_argument("--socket", default="/run/rune-wifi/wifi.sock")
     ap.add_argument("--owner", help="user that may read the socket")
     args = ap.parse_args()

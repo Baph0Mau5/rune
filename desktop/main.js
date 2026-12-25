@@ -3,12 +3,15 @@ const { app, BrowserWindow, clipboard, dialog, ipcMain, screen, shell } = requir
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
+const os = require('os');
 const ble = require('./ble');
 const serial = require('./serial');
 const gpsd = require('./gpsd');
 const lora = require('./lora');
 const radios = require('./radios');
 const capture = require('./capture');
+const merge = require('./merge');
+const missedRows = require('./missedrows');
 const ota = require('./ota');
 const osint = require('./osint');
 const streets = require('./streets');
@@ -232,6 +235,158 @@ async function createWindow() {
     await writeDurable(file, String(text));
     return file;
   });
+  // A Sigil board's SD log, copied over Bluetooth at the end of a run (app/src/boards/sdpull.ts):
+  // ~/Documents/Rune/board-logs/<board>/sigil_NNNN.csv. Its uploads.json holds the services the board
+  // itself already sent the file to, in the shape sdmerge reads. The rows no service got from us go to
+  // upload files in <board>/pending-upload/ (desktop/missedrows.js).
+  const boardLogsDir = () => path.join(docs(), 'Rune', 'board-logs');
+  const SVCS = ['wigle', 'wdg', 'wardrift'];
+  const boardWho = (board) => String(board).replace(/[^A-Za-z0-9_-]/g, '_').replace(/^_+/, '');
+  const boardFile = (no) => { const n = Number(no); if (!Number.isInteger(n) || n < 1 || n > 99999) throw new Error('bad board log'); return `sigil_${String(n).padStart(4, '0')}.csv`; };
+  const addReceipts = async (dir, name, sent, why) => {
+    const f = path.join(dir, 'uploads.json');
+    let db = {}; try { db = JSON.parse(await fs.promises.readFile(f, 'utf8')) || {}; } catch { /* new */ }
+    db.version = db.version || 1; db.files = db.files || {};
+    const e = db.files[name.toLowerCase()] = db.files[name.toLowerCase()] || {};
+    for (const s of sent) if (SVCS.includes(s) && !e[s]?.uploaded) e[s] = { uploaded: why };
+    await writeDurable(f, JSON.stringify(db, null, 1));
+  };
+  ipcMain.handle('boardlog-save', async (e, board, no, text) => {
+    if (!ownFrame(e)) throw new Error('not allowed');
+    const who = boardWho(board), name = boardFile(no);
+    if (!who) throw new Error('bad board log');
+    const body = String(text);
+    if (!body.startsWith('WigleWifi-')) throw new Error('not a WiGLE log');
+    const dir = path.join(boardLogsDir(), who);
+    await fs.promises.mkdir(dir, { recursive: true });
+    const file = path.join(dir, name);
+    // A file only grows on the card: keep the longer copy if this one is somehow shorter.
+    try { if ((await fs.promises.stat(file)).size > Buffer.byteLength(body)) return { file, kept: true }; } catch { /* new */ }
+    await writeDurable(file, body);
+    return { file, rows: body.split(/\r?\n/).slice(2).filter((l) => l.trim()).length };
+  });
+  // The services the board says it already uploaded this file to.
+  ipcMain.handle('boardlog-receipts', async (e, board, no, sent) => {
+    if (!ownFrame(e)) throw new Error('not allowed');
+    await addReceipts(path.join(boardLogsDir(), boardWho(board)), boardFile(no), Array.isArray(sent) ? sent.map(String) : [], 'by the board');
+    return true;
+  });
+  // ---- Missed rows from a board's SD card in a card reader (user, 2026-12-24) ----
+  // A card holds sigil/sigil_NNNN.csv and the board's receipts, sigil/uploads.json (older firmware:
+  // marker files sigil_NNNN.csv.wigle / .wdg / .wardrift, ".err" added for a failed try).
+  const LOG_RE = /^sigil_(\d+)\.csv$/i;
+  const cardModel = async (dir, names) => {
+    for (const n of names) {
+      try {
+        const fh = await fs.promises.open(path.join(dir, n), 'r');
+        const buf = Buffer.alloc(600); const { bytesRead } = await fh.read(buf, 0, 600, 0); await fh.close();
+        const m = buf.slice(0, bytesRead).toString('utf8').split(/\r?\n/)[0].match(/(?:^|,)board=([^,]*)/);
+        if (m && m[1]) return m[1];
+      } catch { /* next file */ }
+    }
+    return '';
+  };
+  const cardAt = async (dir, label) => {
+    let names;
+    try { names = (await fs.promises.readdir(dir)).filter((n) => LOG_RE.test(n)); } catch { return null; }
+    if (!names.length) return null;
+    names.sort((a, b) => Number(a.match(LOG_RE)[1]) - Number(b.match(LOG_RE)[1]));
+    let bytes = 0; for (const n of names) { try { bytes += (await fs.promises.stat(path.join(dir, n))).size; } catch { /* gone */ } }
+    return { dir, label, files: names.length, bytes, model: await cardModel(dir, names) };
+  };
+  // Mounted cards with a sigil folder, wherever the desktop mounts removable media.
+  ipcMain.handle('sdcard-find', async (e) => {
+    if (!ownFrame(e)) throw new Error('not allowed');
+    const user = os.userInfo().username, roots = [`/run/media/${user}`, `/media/${user}`, '/media', '/mnt'];
+    const out = [], seen = new Set();
+    for (const r of roots) {
+      let vols = [];
+      try { vols = await fs.promises.readdir(r, { withFileTypes: true }); } catch { continue; }
+      for (const v of vols) {
+        if (!v.isDirectory() || v.name === user) continue;
+        for (const sub of ['sigil', 'SIGIL', '.']) {
+          const dir = path.resolve(r, v.name, sub);
+          if (seen.has(dir)) continue; seen.add(dir);
+          const c = await cardAt(dir, v.name);
+          if (c) { out.push(c); break; }
+        }
+      }
+    }
+    return out;
+  });
+  // A folder picked by hand (the card's sigil folder, or the card itself).
+  ipcMain.handle('sdcard-pick', async (e) => {
+    if (!ownFrame(e)) throw new Error('not allowed');
+    const r = await dialog.showOpenDialog(BrowserWindow.fromWebContents(e.sender), { title: "The board's SD card (its sigil folder)", properties: ['openDirectory'] });
+    if (r.canceled || !r.filePaths[0]) return null;
+    const d = r.filePaths[0];
+    return (await cardAt(d, path.basename(d))) || (await cardAt(path.join(d, 'sigil'), path.basename(d)));
+  });
+  // The board folders Rune already keeps, with the model their logs name: { "Sigil-09A0": "awok-dual-c5-touch" }.
+  ipcMain.handle('boardlog-boards', async (e) => {
+    if (!ownFrame(e)) throw new Error('not allowed');
+    const out = {};
+    let dirs = [];
+    try { dirs = await fs.promises.readdir(boardLogsDir(), { withFileTypes: true }); } catch { return out; }
+    for (const d of dirs) {
+      if (!d.isDirectory()) continue;
+      const dir = path.join(boardLogsDir(), d.name);
+      try { out[d.name] = await cardModel(dir, (await fs.promises.readdir(dir)).filter((n) => LOG_RE.test(n))); } catch { out[d.name] = ''; }
+    }
+    return out;
+  });
+  // Copy a card's logs into board-logs/<board>/ (a longer copy already here is kept) and add the
+  // card's receipts. Returns the file numbers copied or already here, for the missed-rows step.
+  ipcMain.handle('sdcard-import', async (e, dir, board) => {
+    if (!ownFrame(e)) throw new Error('not allowed');
+    const who = boardWho(board);
+    if (!who) throw new Error('bad board');
+    const src = String(dir);
+    const all = await fs.promises.readdir(src);
+    const names = all.filter((n) => LOG_RE.test(n));
+    if (!names.length) throw new Error('no Sigil logs in that folder');
+    const dest = path.join(boardLogsDir(), who);
+    await fs.promises.mkdir(dest, { recursive: true });
+    // What each service already has, by the board's own account.
+    const sent = {};
+    try {
+      const db = JSON.parse(await fs.promises.readFile(path.join(src, 'uploads.json'), 'utf8'));
+      for (const [n, per] of Object.entries((db && db.files) || {})) for (const sv of SVCS) if (per && per[sv] && per[sv].uploaded) (sent[n.toLowerCase()] ??= new Set()).add(sv);
+    } catch { /* older firmware, or no uploads yet */ }
+    for (const n of all) {
+      const m = n.match(/^(sigil_\d+\.csv)\.(wigle|wdg|wardrift)$/i);
+      if (m) (sent[m[1].toLowerCase()] ??= new Set()).add(m[2].toLowerCase());
+    }
+    const files = [];
+    let copied = 0, kept = 0;
+    for (const n of names) {
+      const no = Number(n.match(LOG_RE)[1]);
+      const name = boardFile(no), to = path.join(dest, name), from = path.join(src, n);
+      const size = (await fs.promises.stat(from)).size;
+      let have = -1; try { have = (await fs.promises.stat(to)).size; } catch { /* new */ }
+      if (have >= size) kept++;
+      else {
+        const head = Buffer.alloc(10); const fh = await fs.promises.open(from, 'r'); await fh.read(head, 0, 10, 0); await fh.close();
+        if (!head.toString('utf8').startsWith('WigleWifi-')) continue;   // not a finished WiGLE log
+        await fs.promises.copyFile(from, `${to}.tmp`);
+        const fh2 = await fs.promises.open(`${to}.tmp`, 'r+'); await fh2.sync(); await fh2.close();
+        await fs.promises.rename(`${to}.tmp`, to);
+        copied++;
+      }
+      await addReceipts(dest, name, [...(sent[name] || sent[n.toLowerCase()] || [])], 'by the board (from its SD card)');
+      files.push(no);
+    }
+    return { board: who, files, copied, kept };
+  });
+  // { "sigil_0012.csv": size } already copied from this board.
+  ipcMain.handle('boardlog-have', async (e, board) => {
+    if (!ownFrame(e)) throw new Error('not allowed');
+    const who = boardWho(board);
+    const out = {};
+    try { for (const n of await fs.promises.readdir(path.join(boardLogsDir(), who))) if (/^sigil_\d+\.csv$/.test(n)) out[n] = (await fs.promises.stat(path.join(boardLogsDir(), who, n))).size; }
+    catch (err) { if (err.code !== 'ENOENT') throw err; }
+    return out;
+  });
   // { name: size } of the logs already pulled from this Flipper.
   ipcMain.handle('subghz-pulled', async (e, who) => {
     if (!ownFrame(e)) throw new Error('not allowed');
@@ -409,6 +564,11 @@ async function createWindow() {
   // This computer's Wi-Fi adapters and SDRs (what is plugged in; Kismet does the capture).
   radios.setup({ ipcMain, allowed: ownFrame, sendToPage: (m) => { if (!win.isDestroyed()) win.webContents.send('radios-event', m); } });
   // Rune's own capture (Wi-Fi helper or NetworkManager scans, rtl_433): no Kismet needed.
+  // Merge board SD logs into the master log (sdmerge), with a report before the swap.
+  merge.setup({ ipcMain, allowed: ownFrame, documents: docs, prefsDir: () => app.getPath('userData') });
+  // Missed rows of a copied board SD log: the rows no upload service got, as upload files (missedrows.js).
+  missedRows.setup({ ipcMain, allowed: ownFrame, documents: docs, masterDir: () => [process.env.RUNE_MASTER_LOG, path.join(os.homedir(), 'Work', 'sigil', 'master-log'), path.join(docs(), 'Rune', 'master-log'),
+    `/run/media/${os.userInfo().username}/SIGIL/Sigil/master-log`].filter(Boolean).find((d) => { try { return fs.statSync(path.join(d, 'master.csv')).isFile(); } catch { return false; } }) || null });
   capture.setup({ ipcMain, allowed: ownFrame, sendToPage: (m) => { if (!win.isDestroyed()) win.webContents.send('capture-event', m); } });
   spectrum.setup({ ipcMain, allowed: ownFrame, userData: app.getPath('userData'), sendToPage: (m) => { if (!win.isDestroyed()) win.webContents.send('spectrum-event', m); } });
 

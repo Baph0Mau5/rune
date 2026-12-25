@@ -14,6 +14,11 @@ SUBSYSTEM=="tty", ATTRS{idVendor}=="10c4", ATTRS{idProduct}=="ea60", TAG+="uacce
 SUBSYSTEM=="tty", ATTRS{idVendor}=="1a86", ATTRS{idProduct}=="7523|55d4|55d3", TAG+="uaccess"
 SUBSYSTEM=="tty", ATTRS{idVendor}=="0403", TAG+="uaccess"
 EOF
+# The uConsole's GPS is on its UART: keep gpsd off Sigil boards' CP210x ports (it grabbed them as GPS).
+HERE="$(cd "$(dirname "$0")" && pwd)"
+if [ -e /etc/systemd/system/uconsole-gpsd.service ] && [ -f "$HERE/udev/26-rune-no-gpsd-cp210x.rules" ]; then
+  install -m 0644 "$HERE/udev/26-rune-no-gpsd-cp210x.rules" /etc/udev/rules.d/26-rune-no-gpsd-cp210x.rules
+fi
 udevadm control --reload
 udevadm trigger --subsystem-match=tty --action=change
 udevadm settle

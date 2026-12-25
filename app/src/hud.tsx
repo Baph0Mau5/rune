@@ -63,7 +63,7 @@ import { AlertListView, AlertToasts } from './alerts/views';
 import { GpsWarning } from './map/gpswarn';
 import { startAlerts } from './alerts/store';
 import { getUnits, useUnits } from './units';
-import { startRuns } from './devices/runs';
+import { counts, startRuns } from './devices/runs';
 import { DebriefHost, replayDebrief, startDebrief } from './devices/debrief';
 import { ThreatHost, startThreatWatch } from './devices/threatLive';
 import { SubGhzView } from './subghz/views';
@@ -395,7 +395,7 @@ export function Hud() {
   const adsb = useAdsb();
   const aircraftCount = adsb.status?.running ? String(adsb.aircraft.length) : '—';
   const live = connected(lk);
-  const driving = live.some((b) => b.run);
+  const driving = live.some(counts);
   const total = (k: 'wifi' | 'ble') => (live.length ? live.reduce((a, b) => a + (b.stat?.[k] ?? 0), 0).toLocaleString() : '—');
   const rowsLogged = live.length ? live.reduce((a, b) => a + (b.sd?.rows ?? 0), 0).toLocaleString() : '—';
   const gps = gpsSummary(lk);

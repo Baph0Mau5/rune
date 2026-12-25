@@ -1,0 +1,6 @@
+# gpsd's 25-gpsd-usb.rules hands every Silicon Labs CP210x USB-serial adapter to gpsd as a
+# possible GPS. Sigil boards use those chips (AWOK Dual C5 Touch, BFFB, Marauders), so gpsd took
+# their ports and flashing or Rune's serial link got "device busy". The uConsole's GPS is on
+# ttyAMA0 and is not affected. This runs after gpsd's rule and undoes it for CP210x only.
+# Install: sudo install -m644 26-rune-no-gpsd-cp210x.rules /etc/udev/rules.d/ && sudo udevadm control --reload
+SUBSYSTEM=="tty", ATTRS{idVendor}=="10c4", ATTRS{idProduct}=="ea60|ea71", ENV{SYSTEMD_WANTS}="", SYMLINK-="gps%n"
