@@ -145,7 +145,7 @@ async function listBoards() {
     if (!d || !p.startsWith(adapterPath + '/')) continue;
     const name = val(d.Name) || val(d.Alias) || '';
     const uuids = (val(d.UUIDs) || []).map((u) => String(u).toLowerCase());
-    const sigil = name.startsWith('Sigil-') || uuids.includes(SVC);
+    const sigil = /^(Sigil|Scope)-/.test(name) || uuids.includes(SVC);
     const biscuit = !sigil && (uuids.includes(B_SVC) || name === 'Biscuit');
     // GhostLink boards (Umbravox's WarDriveGo mode, MochiBridge) run through the Biscuit path (ghostlink.js).
     const ghost = !sigil && !biscuit && gl.isAd(uuids, name);
@@ -281,7 +281,7 @@ async function linkUp(address, l) {
   const uuids = ((await get('UUIDs').catch(() => [])) || []).map((u) => String(u).toLowerCase());
   const name = (await get('Name').catch(() => '')) || '';
   if (!l.kind) {
-    const sigil = name.startsWith('Sigil-') || uuids.includes(SVC);
+    const sigil = /^(Sigil|Scope)-/.test(name) || uuids.includes(SVC);
     const bisc = !sigil && (uuids.includes(B_SVC) || name === 'Biscuit');
     l.ghost = !sigil && !bisc && gl.isAd(uuids, name);
     l.kind = bisc || l.ghost ? 'biscuit' : !sigil && isFlipperAd(uuids) ? 'flipper' : 'sigil';

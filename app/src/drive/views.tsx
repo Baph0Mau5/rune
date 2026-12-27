@@ -1,4 +1,5 @@
 // Drive section: everything a drive captures, from every connected radio, plus the live map.
+import { isScopeBoard } from '../boards/scope';
 import React, { useEffect, useRef, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { Body, Heading, HudButton, Panel } from '../hudkit';
@@ -22,6 +23,9 @@ import type { Aircraft } from '../adsb/store';
 import { FeedState, getFeed, subscribeFeed } from './feed';
 import type { BoardLive } from '../boards/types';
 import type { SubGhzFind } from '../subghz/store';
+import { useCells } from '../cells/views';
+import { operatorOf } from '../cells/store';
+import type { CellSighting } from '../cells/store';
 import { useBoardLora } from '../lora/views';
 import { loraBoards, NET_LABEL } from '../lora/boards';
 import type { BoardLoraPkt } from '../lora/boards';
@@ -80,6 +84,21 @@ function DeviceCard({ b }: { b: BoardLive }) {
   const kind = b.kind === 'flipper' ? 'Flipper' : b.kind === 'biscuit' ? 'Biscuit' : b.kind === 'usb' ? 'USB' : b.kind === 'dragon' ? 'Dragon' : 'Sigil';
   const gps = b.gps && b.gpsAt && Date.now() - b.gpsAt < 10000 ? (b.gps.fix > 0 ? `GPS ${b.gps.sats} sats` : 'GPS searching') : null;
   const counts = b.kind === 'biscuit' ? b.bcount : b.stat;
+  // sigil-scope (LTE cells): its cells, region and crystal instead of Wi-Fi/BT counts it doesn't have.
+  const sc = String(b.info?.fw ?? '').startsWith('sigil-scope/') ? scopeStat(b) : undefined;
+  if (String(b.info?.fw ?? '').startsWith('sigil-scope/')) return (
+    <View style={[v.card, { borderColor: b.run ? t.acc : 'rgba(255,255,255,0.12)' }]}>
+      <View style={v.cardHead}>
+        <View style={[v.dot, { backgroundColor: b.run ? t.acc : t.mute }]} />
+        <Text style={[v.cardName, { color: t.fg }]} numberOfLines={1}>{b.name}</Text>
+      </View>
+      <Text style={[v.line, { color: t.mute }]} numberOfLines={1}>Cell scanner · {kind} · {b.run ? 'running' : 'stopped'} · up {dur(sc?.up)}</Text>
+      <Text style={[v.line, { color: t.fg }]} numberOfLines={1}>Cells {(sc?.cells ?? 0).toLocaleString()} · {sc?.carriers ?? 0} carriers</Text>
+      <Text style={[v.line, { color: t.mute }]} numberOfLines={1}>{b.region ? (b.region.all ? 'all bands' : `${b.region.region} · b${b.region.bands.join(',')}`) : 'region ?'}</Text>
+      <Text style={[v.line, { color: sc?.xtal === 'measured' ? t.acc : t.mute }]} numberOfLines={1}>crystal {sc?.xtal ?? '?'}{sc?.log ? ` · log ${sc.log}` : ''}</Text>
+      {gps ? <Text style={[v.line, { color: b.gps!.fix > 0 ? t.acc : t.mute }]} numberOfLines={1}>{gps}</Text> : null}
+    </View>
+  );
   return (
     <View style={[v.card, { borderColor: b.run ? t.acc : 'rgba(255,255,255,0.12)' }]}>
       <View style={v.cardHead}>
@@ -109,6 +128,32 @@ const loraRow = (t: ReturnType<typeof useTheme>) => (p: BoardLoraPkt) => (
     {String(p.rssi).padStart(4)} {NET_LABEL[p.net]} {p.name} <Text style={{ color: t.mute }}>{p.what}{p.info && p.what === 'TEXT' ? ` "${p.info}"` : ''} · {p.from} · {ago(p.at)}</Text>
   </Text>
 );
+// LTE cells from sigil-scope boards: bright once the cell gave its operator (SIB1).
+const cellRow = (t: ReturnType<typeof useTheme>) => (c: CellSighting) => (
+  <Text style={[v.line, { color: operatorOf(c) ? t.fg : t.mute }]} numberOfLines={1}>
+    {c.mhz.toFixed(1)} b{c.band} PCI {c.pci} {operatorOf(c) || 'no SIB1'}{c.ci != null ? ` cell ${c.ci}` : ''}  <Text style={{ color: t.mute }}>SNR {c.snr.toFixed(1)} · {c.from} · {ago(c.at)}{c.lat == null ? ' · no position' : ''}</Text>
+  </Text>
+);
+// Window counts stay short: a narrow window cut "7,312" to "7…".
+const compact = (n: number) => (n >= 10000 ? `${(n / 1000).toFixed(n >= 100000 ? 0 : 1)}k` : n.toLocaleString());
+type ScopeStat = { up?: number; scan_mhz?: number; full?: number; full_s?: number; track?: number; track_s?: number; chunks?: number; cells?: number; carriers?: number; xtal?: string; log?: string };
+const scopeStat = (b: BoardLive) => b.stat as unknown as ScopeStat | undefined;
+const dur = (s?: number) => (s == null ? '?' : s >= 3600 ? `${Math.floor(s / 3600)}h${String(Math.floor((s % 3600) / 60)).padStart(2, '0')}` : s >= 60 ? `${Math.floor(s / 60)}m` : `${s}s`);
+/** One line per sigil-scope board: where its sweep is, so an empty CELLS window still shows it working. */
+function ScopeProgress({ live }: { live: BoardLive[] }) {
+  const t = useTheme();
+  const list = live.filter(isScopeBoard);
+  return (
+    <View style={{ paddingHorizontal: 8, paddingVertical: 4, gap: 2 }}>
+      {list.map((b) => { const s = scopeStat(b); return (
+        <Text key={b.address} style={[v.line, { color: t.mute }]} numberOfLines={2}>
+          {`${b.name.replace(/ via USB$/, '')}: ${b.run ? `${s?.track ? 'tracking' : 'sweeping'} ${s?.scan_mhz ? `${s.scan_mhz.toFixed(1)} MHz` : '…'}` : 'stopped'} · ${s?.full ?? 0} sweeps${s?.full_s ? ` (${dur(s.full_s)})` : ''}${s?.track ? ` · ${s.track} track passes` : ''} · up ${dur(s?.up)}`}
+        </Text>); })}
+      <Text style={[v.line, { color: t.mute }]}>No cells heard yet: a sweep of every band takes a few minutes, and cells need a tower within a few km.</Text>
+    </View>
+  );
+}
+const scopes = (live: BoardLive[]) => live.filter(isScopeBoard).length;
 const subRow = (t: ReturnType<typeof useTheme>) => (f: SubGhzFind) => (
   <Text style={[v.line, { color: f.kind === 'tpms' || f.kind === 'weather' ? t.fg : t.mute }]} numberOfLines={1}>
     {f.mhz.toFixed(2)} {f.kind.toUpperCase()} {f.proto} {f.id}  <Text style={{ color: t.mute }}>{f.rssi} dBm · {ago(f.at)}</Text>
@@ -125,6 +170,7 @@ function LiveScreen({ bar, startAll, stopAll, canStart, anyRun }: { bar: React.R
   const radios = useRadios();
   const adsb = useAdsb();
   const bl = useBoardLora();
+  const cells = useCells();
   const { height } = useWindowDimensions();
   const [, tick] = useState(0);
   useEffect(() => { const i = setInterval(() => tick((n) => n + 1), 2000); return () => clearInterval(i); }, []); // "ago" columns
@@ -152,7 +198,7 @@ function LiveScreen({ bar, startAll, stopAll, canStart, anyRun }: { bar: React.R
               : live.map((b) => <DeviceCard key={b.address} b={b} />)}
           </ScrollView>
         </Win>
-        <Win title="ACCESS POINTS" count={feed.total.toLocaleString()} flex={1.6}>
+        <Win title="ACCESS POINTS" count={compact(feed.total)} flex={1.6}>
           <LiveList items={feed.aps} keyOf={(a) => a.bssid} row={apRow(t)} empty="None yet. Networks from every board, Biscuit and this PC, newest first." />
         </Win>
         <Win title="ADS-B" count={adsb.status?.running ? String(adsb.aircraft.length) : sdr.length ? `${sdr.length} SDR` : '—'} flex={1.2}>
@@ -164,6 +210,10 @@ function LiveScreen({ bar, startAll, stopAll, canStart, anyRun }: { bar: React.R
         </Win>
         <Win title="SUB-GHZ" count={(g.total - (g.counts.activity ?? 0)).toLocaleString()} flex={1.4}>
           <LiveList items={recent} keyOf={(f) => `${f.at}-${f.proto}-${f.id}-${f.mhz}`} row={subRow(t)} empty="Nothing decoded yet." />
+        </Win>
+        <Win title="CELLS" count={scopes(live) || cells.unique ? compact(cells.unique) : '—'} flex={1.4}>
+          {cells.recent.length === 0 && scopes(live) ? <ScopeProgress live={live} />
+            : <LiveList items={cells.recent} keyOf={(c) => `${c.at}-${c.mhz}-${c.pci}`} row={cellRow(t)} empty="No sigil-scope board connected." />}
         </Win>
         <Win title="LORA" count={bl.nodes.length ? `${bl.nodes.length} nodes` : loraBoards(bl).length ? 'listening' : '—'} flex={1.3}>
           <LiveList items={bl.recent} keyOf={(p) => `${p.at}-${p.key}`} row={loraRow(t)} empty={loraBoards(bl).length ? 'Listening. Packets show here as nodes are heard.' : 'No LoRa board connected.'} />
@@ -222,6 +272,7 @@ export function DriveLive() {
   const capOn = captureRunning(cap);
   const loraOn = lora.active === 'active' || lora.active === 'activating';
   const pcRadios = cap.supported; // this computer's own Wi-Fi / SDR (desktop build)
+  const cellSt = useCells();
   const ad = useAdsb();
   const adsbOn = !!ad.status?.running;
   const adsbReady = !!ad.status?.installed && (ad.status?.present ?? []).some((p) => p.kind !== 'portapack');
@@ -258,6 +309,7 @@ export function DriveLive() {
       chip('BT', (sum('ble') + cap.bleSeen).toLocaleString(), running.length > 0 || cap.ble.running),
       chip('SUB-GHZ', finds.toLocaleString(), scanning.length > 0 || cap.sdr.running),
       chip('LORA', loraOnAny ? String(loraN) : '—', loraOnAny),
+      ...(scopes(live) || cellSt.unique ? [chip('CELLS', cellSt.unique.toLocaleString(), live.some((b) => isScopeBoard(b) && b.run))] : []),
       chip('ADS-B', adsbOn ? String(ad.aircraft.length) : '—', adsbOn),
       chip('GPS', fix ? `${fix.from}${fixBoard?.gps ? ` · ${fixBoard.gps.sats} sats` : ''}` : 'no fix', !!fix),
     ];
@@ -279,6 +331,7 @@ export function DriveLive() {
           <Tile label="BLUETOOTH" value={(sum('ble') + cap.bleSeen).toLocaleString()} sub={[cap.ble.running ? `this PC: ${cap.bleSeen.toLocaleString()} seen, ${cap.bleLogged.toLocaleString()} logged` : cap.ble.off ? 'this PC: scanning off' : null, radios.length ? `${rate('ble').toLocaleString()}/min from boards` : null].filter(Boolean).join(' · ') || 'no board'} on={running.length > 0 || cap.ble.running} />
           <Tile label="SUB-GHZ" value={finds.toLocaleString()} sub={[cap.sdr.running ? `RTL-SDR: ${cap.sdr.finds} decodes` : null, flippers.length ? `${scanning.length}/${flippers.length} Flippers` : null, g.counts.tpms ? `${g.counts.tpms} TPMS` : null].filter(Boolean).join(' · ') || (pcRadios ? 'RTL-SDR: stopped' : 'no Flipper')} on={scanning.length > 0 || cap.sdr.running} />
           <Tile label="LORA" value={loraOnAny ? String(loraN) : '—'} sub={[loraBoards(bl).length ? `${loraBoards(bl).length} board${loraBoards(bl).length === 1 ? '' : 's'} · ${bl.recent.length} packets` : null, loraLive(lora) ? `this PC: ${lora.status!.profile?.label ?? ''}` : null].filter(Boolean).join(' · ') || (lora.installed ? 'stopped' : 'no LoRa board')} on={loraOnAny} />
+          {scopes(live) || cellSt.unique ? <Tile label="CELLS" value={cellSt.unique.toLocaleString()} sub={`${cellSt.total.toLocaleString()} sightings${Object.keys(cellSt.operators).length ? ` · ${Object.keys(cellSt.operators).length} operators` : ''}`} on={live.some((b) => isScopeBoard(b) && b.run)} /> : null}
           <Tile label="GPS" value={fix ? coords(fix.lat, fix.lon) : 'no fix'} sub={fix ? `from ${fix.from}${fixBoard?.gps ? ` · ${fixBoard.gps.sats} sats · ${speed(fixBoard.gps.spd)}` : (l.local && fix.from === LOCAL_GPS_NAME ? `${l.local.used != null ? ` · ${l.local.used} sats` : ''}${l.local.speed != null ? ` · ${speed(l.local.speed)}` : ''}` : '')}` : l.local?.status === 'ok' ? `searching${l.local.used != null ? ` · ${l.local.used}/${l.local.seen ?? 0} sats` : ''}` : 'needs this computer\'s GPS or a board with GPS'} on={!!fix} />
         </View>
       </Panel>

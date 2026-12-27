@@ -22,7 +22,7 @@ import { accA } from '../ui';
 const PLANE = '<svg viewBox="0 0 24 24" width="22" height="22"><path fill="#b18cff" stroke="#000" stroke-width="1" d="M12 1.5c.9 0 1.4 1 1.4 2.2v5.6l8.1 4.6v2l-8.1-2.4v5l2.3 1.7v1.6L12 20.9l-3.7.9v-1.6l2.3-1.7v-5l-8.1 2.4v-2l8.1-4.6V3.7c0-1.2.5-2.2 1.4-2.2z"/></svg>';
 const planeIcon = (track: number | null) => L.divIcon({ className: 'rune-plane', html: `<div style="transform:rotate(${Math.round(track ?? 0)}deg);width:22px;height:22px">${PLANE}</div>`, iconSize: [22, 22], iconAnchor: [11, 11] });
 
-const COLOR = { wifi: '#C8FF2E', ble: '#00e5ff', subghz: '#ff246e' } as const;
+const COLOR = { wifi: '#C8FF2E', ble: '#00e5ff', subghz: '#ff246e', cell: '#b388ff' } as const;
 const LORA = '#ffb020';   // LoRa amber, as on the SIGINT map
 
 // A LoRa node: filled where it says it is, a ring where we heard it when it has not said.
@@ -107,7 +107,7 @@ function LiveMapInner({ height = 460, fill = false, bare = false }: { height?: n
       for (let i = from; i < s.points.length; i++) {
         const p = s.points[i];
         marks.push(L.circleMarker([p.lat, p.lon], { radius: 4, weight: 0, fillColor: COLOR[p.kind], fillOpacity: 0.85 })
-          .bindTooltip(textTip(`${p.kind === 'subghz' ? 'Sub-GHz' : p.kind === 'ble' ? 'Bluetooth' : 'Wi-Fi'}: ${p.label}`))
+          .bindTooltip(textTip(`${p.kind === 'subghz' ? 'Sub-GHz' : p.kind === 'ble' ? 'Bluetooth' : p.kind === 'cell' ? 'Cell' : 'Wi-Fi'}: ${p.label}`))
           .addTo(dots));
       }
       for (const m of marks.splice(0, Math.max(0, marks.length - s.points.length))) dots.removeLayer(m);

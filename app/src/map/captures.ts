@@ -9,9 +9,9 @@ import { bestFix } from '../boards/link';
 import { alertSighting } from '../alerts/store';
 import { avicideSighting } from '../avicide/store';
 
-export type CapKind = 'wifi' | 'ble' | 'subghz' | 'lora';
-export const KIND_LABEL: Record<CapKind, string> = { wifi: 'Wi-Fi', ble: 'Bluetooth', subghz: 'Sub-GHz', lora: 'LoRa' };
-export const KIND_COLOR: Record<CapKind, string> = { wifi: '#C8FF2E', ble: '#00e5ff', subghz: '#ff246e', lora: '#ffb020' };
+export type CapKind = 'wifi' | 'ble' | 'subghz' | 'lora' | 'cell';
+export const KIND_LABEL: Record<CapKind, string> = { wifi: 'Wi-Fi', ble: 'Bluetooth', subghz: 'Sub-GHz', lora: 'LoRa', cell: 'Cells' };
+export const KIND_COLOR: Record<CapKind, string> = { wifi: '#C8FF2E', ble: '#00e5ff', subghz: '#ff246e', lora: '#ffb020', cell: '#b388ff' };
 
 export type MapCapture = {
   key: string; kind: CapKind; id: string; label: string; detail: string;
@@ -60,7 +60,7 @@ const okPos = (lat: any, lon: any) => typeof lat === 'number' && typeof lon === 
 export function noteCapture(c: { src: string; srcName: string; kind: CapKind; id: string; label?: string; detail?: string; rssi?: number; lat?: number; lon?: number }) {
   if (!c.src || !c.id) return;
   const now = Date.now();
-  const s = sources[c.src] ?? (sources[c.src] = { src: c.src, name: c.srcName, counts: { wifi: 0, ble: 0, subghz: 0, lora: 0 }, noFix: 0, last: now });
+  const s = sources[c.src] ?? (sources[c.src] = { src: c.src, name: c.srcName, counts: { wifi: 0, ble: 0, subghz: 0, lora: 0, cell: 0 }, noFix: 0, last: now });
   s.name = c.srcName || s.name; s.last = now;
   let lat = c.lat, lon = c.lon;
   if (!okPos(lat, lon)) { const f = bestFix(); lat = f?.lat; lon = f?.lon; }

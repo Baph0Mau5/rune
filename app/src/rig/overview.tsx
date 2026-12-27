@@ -3,6 +3,8 @@
 // desktop windows), 2 x 4 on tall or half-width windows and phones, 8 x 1 on very wide ones. Lines are
 // short and each tile's lists are capped to what its height holds, so nothing scrolls. Each tile's
 // button opens its page.
+import { useCells } from '../cells/views';
+import type { CellState } from '../cells/store';
 import React, { createContext, useContext, useEffect, useState } from 'react';
 import { StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { Body, Heading, HudButton, Leader, Panel, SCREEN_MIN_WIDTH, useDense } from '../hudkit';
@@ -83,6 +85,7 @@ export function RigOverview() {
   const l = useLink();
   const rd = useRadios();
   const g = useSubGhz();
+  const cells = useCells();
   const a = useAdsb();
   const lr = useLora();
   const f = useFleetState();
@@ -91,7 +94,7 @@ export function RigOverview() {
   const live = connected(l);
   const tiles = [
     <LinkTile key="link" l={l} live={live} />, <WifiTile key="wifi" live={live} rd={rd} />,
-    <SubGhzTile key="subghz" g={g} live={live} />, <AdsbTile key="adsb" a={a} rd={rd} />,
+    <SubGhzTile key="subghz" g={g} live={live} />, <CellsTile key="cells" c={cells} live={live} />, <AdsbTile key="adsb" a={a} rd={rd} />,
     <BiscuitTile key="biscuit" l={l} f={f} />, <LoraTile key="lora" lr={lr} />,
     <ChannelsTile key="channels" live={live} />, <DriveTile key="drive" l={l} live={live} g={g} />,
   ];
@@ -142,6 +145,24 @@ function WifiTile({ live, rd }: { live: BoardLive[]; rd: Radios | null }) {
       <Leader label="Scanning" value={live.length ? `${running}/${live.length}` : '—'} />
       <Leader label="This PC" value={rd ? (cards.length ? plural(cards.length, 'adapter') : 'none') : '—'} />
       {rd?.kismet?.installed ? <Leader label="Kismet" value={rd.kismet.running ? `${n(rd.kismet.devices ?? 0)} dev` : 'off'} /> : null}
+    </Tile>
+  );
+}
+
+// LTE cells from sigil-scope boards (cells/store.ts): opens the Map tab, where they are drawn.
+function CellsTile({ c, live }: { c: CellState; live: BoardLive[] }) {
+  const { list } = useContext(FitCtx);
+  const scopes = live.filter((b) => String(b.info?.fw ?? '').startsWith('sigil-scope/'));
+  const ops = Object.entries(c.operators).sort((a, b) => b[1] - a[1]);
+  const last = c.recent[0];
+  return (
+    <Tile title="CELLS" section="map" page="overview" label="Map">
+      <Leader label="Cells" value={n(c.unique)} />
+      <Leader label="Sightings" value={n(c.total)} />
+      <Leader label="Scanners" value={scopes.length ? `${scopes.filter((b) => b.run).length}/${scopes.length} running` : 'none'} />
+      <Capped items={ops} cap={Math.max(1, list - 1)} render={([op, k]) => <Line key={op} mute>{`● ${op}  ${n(k)}`}</Line>} />
+      {last ? <Line mute>{`last: ${last.mhz.toFixed(1)} MHz b${last.band} PCI ${last.pci}${last.lat == null ? ' (no position)' : ''}`}</Line> : null}
+      {c.writeError ? <Line bad>Log write failed</Line> : null}
     </Tile>
   );
 }

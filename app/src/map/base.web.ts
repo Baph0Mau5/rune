@@ -71,6 +71,20 @@ export function hasWebGL(): boolean {
   return gl;
 }
 
+// maplibre-gl-leaflet redraws on a delay (zoom, pan, resize) and does not check that the layer is still on a map: a
+// page that closed its map (leaving Drive > Live) then logged "Cannot read properties of null (reading 'getZoom')".
+// Its redraw methods skip when the layer has no map any more. Patched once, on the plugin's own prototype.
+let guarded = false;
+function guardRedraws(layer: object) {
+  if (guarded) return;
+  guarded = true;
+  const proto = Object.getPrototypeOf(layer) as Record<string, any>;
+  for (const name of ['_update', '_transformGL', '_pinchZoom', '_zoomStart', '_zoomEnd', '_animateZoom', '_resize']) {
+    const f = proto[name];
+    if (typeof f === 'function') proto[name] = function (this: { _map?: unknown }, ...a: unknown[]) { return this._map ? f.apply(this, a) : undefined; };
+  }
+}
+
 /** Add the base map; true when it is the slate map. */
 export function addBase(map: L.Map, opts: { keepBuffer?: number } = {}): boolean {
   if (hasWebGL()) {
@@ -78,7 +92,9 @@ export function addBase(map: L.Map, opts: { keepBuffer?: number } = {}): boolean
     pane.style.zIndex = '150';
     pane.style.pointerEvents = 'none';
     map.getContainer().style.background = NAVY;
-    const layer = maplibreGL({ style: slateStyle(), pane: 'rune-slate', interactive: false, attributionControl: { customAttribution: SLATE_ATTRIBUTION } } as any).addTo(map);
+    const made = maplibreGL({ style: slateStyle(), pane: 'rune-slate', interactive: false, attributionControl: { customAttribution: SLATE_ATTRIBUTION } } as any);
+    guardRedraws(made);
+    const layer = made.addTo(map);
     // Leaflet adds a layer only once the map has a view (some maps set theirs later), and the
     // MapLibre map exists only from then: hook its images up at that point.
     const wire = () => {

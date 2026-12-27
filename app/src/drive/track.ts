@@ -4,7 +4,7 @@
 import { bestFix } from '../boards/link';
 
 export type TrackPoint = { lat: number; lon: number; at: number };
-export type CapturePoint = { lat: number; lon: number; at: number; kind: 'wifi' | 'ble' | 'subghz'; label: string };
+export type CapturePoint = { lat: number; lon: number; at: number; kind: 'wifi' | 'ble' | 'subghz' | 'cell'; label: string };
 export type TrackState = { track: TrackPoint[]; points: CapturePoint[]; fix: (TrackPoint & { from: string }) | null; file: string | null };
 
 const MAX_TRACK = 20000, MAX_POINTS = 5000;

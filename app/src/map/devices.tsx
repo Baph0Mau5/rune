@@ -1,6 +1,7 @@
 // Map tab, right side: every capture device (connected boards, Flippers, this computer, its RTL-SDR,
 // and anything that captured earlier this session), whether it is shown on the map, what it has
 // captured, and its settings: the same controls as its own page, in one place.
+import { isScopeBoard } from '../boards/scope';
 import React from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Body, HudButton, Leader, Tag } from '../hudkit';
@@ -10,6 +11,8 @@ import { claimBoard } from '../boards/claims';
 import { useLink } from '../boards/views';
 import type { BoardLive } from '../boards/types';
 import { useSubGhz } from '../subghz/views';
+import { useCells } from '../cells/views';
+import { openCellsFolder, operatorOf } from '../cells/store';
 import { RtlSdrCard } from '../subghz/views';
 import { BoardCard, useBoardLora } from '../lora/views';
 import { useCapture } from '../local/views';
@@ -21,7 +24,7 @@ import { CapKind, CaptureState, KIND_COLOR, KIND_LABEL, LOCAL_SRC } from './capt
 const LORA_ONLY_BOARDS = ['heltec-wifi-lora32-v4'];
 export const SDR_SRC = 'local-sdr';
 
-export type Device = { src: string; name: string; kind: 'sigil' | 'lora' | 'biscuit' | 'flipper' | 'dragon' | 'pc' | 'sdr' | 'gone'; board?: BoardLive };
+export type Device = { src: string; name: string; kind: 'sigil' | 'scope' | 'lora' | 'biscuit' | 'flipper' | 'dragon' | 'pc' | 'sdr' | 'gone'; board?: BoardLive };
 
 /** Every device worth listing: live ones first, then ones that captured earlier this session. */
 export function useDevices(caps: CaptureState): Device[] {
@@ -33,7 +36,7 @@ export function useDevices(caps: CaptureState): Device[] {
   for (const b of connected(l)) {
     const loraOnly = LORA_ONLY_BOARDS.includes(b.info?.board ?? '') || (!!lora.stats[b.address] && b.info?.board == null);
     out.push({ src: b.address, name: b.name, board: b,
-      kind: b.kind === 'flipper' ? 'flipper' : b.kind === 'biscuit' ? 'biscuit' : b.kind === 'dragon' ? 'dragon' : loraOnly ? 'lora' : 'sigil' });
+      kind: b.kind === 'flipper' ? 'flipper' : b.kind === 'biscuit' ? 'biscuit' : b.kind === 'dragon' ? 'dragon' : isScope(b) ? 'scope' : loraOnly ? 'lora' : 'sigil' });
   }
   if (cap.supported) out.push({ src: LOCAL_SRC, name: 'This computer', kind: 'pc' });
   if (cap.supported && (radios?.sdr ?? []).some((d) => /RTL/i.test(d.name))) out.push({ src: SDR_SRC, name: 'RTL-SDR (this PC)', kind: 'sdr' });
@@ -41,7 +44,7 @@ export function useDevices(caps: CaptureState): Device[] {
   return out;
 }
 
-const kinds: CapKind[] = ['wifi', 'ble', 'subghz', 'lora'];
+const kinds: CapKind[] = ['wifi', 'ble', 'subghz', 'lora', 'cell'];
 
 function Counts({ caps, src }: { caps: CaptureState; src: string }) {
   const t = useTheme();
@@ -75,6 +78,46 @@ function SigilSettings({ b }: { b: BoardLive }) {
       {b.stat ? <Leader label="Seen" value={`${b.stat.wifi.toLocaleString()} Wi-Fi · ${b.stat.ble.toLocaleString()} Bluetooth · ch ${b.stat.ch}`} /> : null}
       {b.gps ? <Leader label="GPS" value={b.gps.fix > 0 ? `${b.gps.sats} sats` : 'searching'} /> : null}
       <Body mute small>Pressing a radio button starts the board with only those radios. The band is saved on the board.</Body>
+    </View>
+  );
+}
+
+// sigil-scope: start/stop and which region's LTE bands the drive sweeps. Auto: every band until a cell's
+// country code says where the board is, then that region's. Picking a region skips bands that would be empty.
+export const isScope = isScopeBoard;
+function ScopeSettings({ b }: { b: BoardLive }) {
+  const r = b.region;
+  const pick = (v: string) => sendTo(b.address, JSON.stringify({ cmd: 'region', v }));
+  React.useEffect(() => { if (!r?.list) sendTo(b.address, 'region').catch(() => {}); }, [b.address, r?.list]);
+  const st = b.stat as unknown as { cells?: number; carriers?: number; full_s?: number; xtal?: string } | undefined;
+  const found = r?.list?.find((x) => x.id === r.region);
+  const cells = useCells();
+  const mine = cells.recent.filter((c) => c.from === b.name).slice(0, 5);
+  return (
+    <View style={{ gap: 6 }}>
+      <View style={v.row}>
+        {b.run ? <HudButton danger label="Stop" onPress={() => stopDrive(b.address)} /> : <HudButton primary label="Start" trailing="▶" onPress={() => startDrive(b.address)} />}
+      </View>
+      <View style={v.row}>
+        <Body mute small>LTE region:</Body>
+        <HudButton primary={r?.mode === 'auto'} label="Auto" onPress={() => pick('auto')} />
+        {(r?.list ?? []).map((x) => (
+          <HudButton key={x.id} primary={r?.mode === 'region' && r.region === x.id} label={x.name} onPress={() => pick(x.id)} />
+        ))}
+        <HudButton primary={r?.mode === 'region' && r.all} label="All bands" onPress={() => pick('all')} />
+      </View>
+      {r ? <Leader label="Sweeping" value={r.all ? 'every band in reach' : `bands ${r.bands.join(', ')}`} /> : null}
+      {r?.mode === 'auto' ? <Leader label="Found" value={found ? found.name : 'no cell yet'} /> : null}
+      {r?.mode === 'bands' ? <Body mute small>The board has its own band list (cells bands on its console). Pick a region to replace it.</Body> : null}
+      {st?.cells != null ? <Leader label="Cells" value={`${st.cells.toLocaleString()} heard on ${st.carriers ?? 0} carriers · full sweep ${st.full_s ?? 0} s`} /> : null}
+      {mine.length ? mine.map((c, i) => (
+        <Text key={i} style={[v.mono, { opacity: 0.85 }]} numberOfLines={1}>
+          {`${c.mhz.toFixed(1)} MHz  b${c.band}  PCI ${c.pci}  ${operatorOf(c) || 'no SIB1'}  SNR ${c.snr.toFixed(1)}${c.lat == null ? '  no position' : ''}`}
+        </Text>)) : <Body mute small>No cells from this board yet.</Body>}
+      {cells.total ? <View style={v.row}><HudButton label="Open cells folder" onPress={() => openCellsFolder()} /><Body mute small>{`${cells.total.toLocaleString()} sightings · ${cells.unique.toLocaleString()} cells${cells.writeError ? ` · write error: ${cells.writeError}` : ''}`}</Body></View> : null}
+      {b.info?.scope ? <Leader label="Board" value={`Sub-GHz ${b.info.scope.radio} · crystal ${st?.xtal ?? b.info.scope.xtal} · log ${b.info.scope.log}`} /> : null}
+      {b.gps ? <Leader label="GPS" value={b.gps.fix > 0 ? `${b.gps.sats} sats` : 'searching'} /> : null}
+      <Body mute small>The region is saved on the board. Auto picks it from the first cell's country code and adds a neighbour's near a border.</Body>
     </View>
   );
 }
@@ -129,7 +172,7 @@ export function DeviceRow({ d, caps, shown, open, onToggle, onSolo, onOpen }: {
   const lora = useBoardLora();
   const live = d.kind !== 'gone';
   const running = d.board?.run;
-  const label = { sigil: 'SIGIL', lora: 'LORA', biscuit: 'BISCUIT', flipper: 'FLIPPER', dragon: 'DRAGON', pc: 'THIS PC', sdr: 'SDR', gone: 'OFFLINE' }[d.kind];
+  const label = { sigil: 'SIGIL', scope: 'CELLS', lora: 'LORA', biscuit: 'BISCUIT', flipper: 'FLIPPER', dragon: 'DRAGON', pc: 'THIS PC', sdr: 'SDR', gone: 'OFFLINE' }[d.kind];
   return (
     <View style={[v.card, { borderColor: open ? t.acc : t.line, opacity: shown ? 1 : 0.55 }]}>
       {/* Name on its own line, then the tag and buttons: the panel is narrow on a Steam Deck or uConsole. */}
@@ -148,6 +191,7 @@ export function DeviceRow({ d, caps, shown, open, onToggle, onSolo, onOpen }: {
       {open ? (
         <View style={{ gap: 8, paddingTop: 4 }}>
           {d.kind === 'sigil' && d.board ? <SigilSettings b={d.board} /> : null}
+          {d.kind === 'scope' && d.board ? <ScopeSettings b={d.board} /> : null}
           {(d.kind === 'sigil' || d.kind === 'lora') && lora.stats[d.src] ? <BoardCard st={lora.stats[d.src]} /> : null}
           {d.kind === 'lora' && !lora.stats[d.src] ? <Body mute small>Waiting for the board's LoRa settings…</Body> : null}
           {d.kind === 'flipper' && d.board ? <FlipperSettings b={d.board} /> : null}

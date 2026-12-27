@@ -414,6 +414,22 @@ async function createWindow() {
     await fs.promises.mkdir(loraDir(), { recursive: true });
     await shell.openPath(loraDir());
   });
+  // LTE cells from sigil-scope boards: ~/Documents/Rune/cells, append-only CSV.
+  const cellsDir = () => path.join(docs(), 'Rune', 'cells');
+  ipcMain.handle('cells-append', async (e, name, text) => {
+    if (!ownFrame(e)) throw new Error('not allowed');
+    const clean = path.basename(String(name)).replace(/[^A-Za-z0-9._-]/g, '_');
+    if (!clean.endsWith('.csv')) throw new Error('cell logs are .csv files');
+    await fs.promises.mkdir(cellsDir(), { recursive: true });
+    const file = path.join(cellsDir(), clean);
+    await fs.promises.appendFile(file, String(text), 'utf8');
+    return file;
+  });
+  ipcMain.handle('cells-open', async (e) => {
+    if (!ownFrame(e)) return;
+    await fs.promises.mkdir(cellsDir(), { recursive: true });
+    await shell.openPath(cellsDir());
+  });
   ipcMain.handle('subghz-open', async (e) => {
     if (!ownFrame(e)) return;
     await fs.promises.mkdir(subghzDir(), { recursive: true });

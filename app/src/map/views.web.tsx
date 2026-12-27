@@ -36,7 +36,7 @@ function addStyle() {
 
 const ago = (at: number) => { const s = Math.max(0, Math.round((Date.now() - at) / 1000)); return s < 60 ? `${s}s` : s < 3600 ? `${Math.floor(s / 60)}m` : `${Math.floor(s / 3600)}h`; };
 const tip = (c: MapCapture) => `${KIND_LABEL[c.kind]}: ${c.label} · ${c.rssi > -130 ? `${c.rssi} dBm · ` : ''}${c.detail ? `${c.detail} · ` : ''}by ${c.srcName} · ${c.hits}× · last ${ago(c.last)} ago`;
-const ALL: CapKind[] = ['wifi', 'ble', 'subghz', 'lora'];
+const ALL: CapKind[] = ['wifi', 'ble', 'subghz', 'lora', 'cell'];
 
 type Filter = { hidden: Set<string>; kinds: Set<CapKind> };
 const visible = (c: MapCapture, f: Filter) => !f.hidden.has(c.src) && f.kinds.has(c.kind);

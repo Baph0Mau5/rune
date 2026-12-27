@@ -10,6 +10,7 @@
 // run's data at start was most of Rune's memory churn. The summary is saved every 30 s, the data every
 // 3 minutes and at the end; past runs load as summaries and their data is read when it is needed. The .txt report stays stats-only: no locations, network names,
 // MAC addresses or Sub-GHz IDs.
+import { operatorName } from '../cells/store';
 import type { BoardLive } from '../boards/types';
 import { bestFix, getLink, subscribeLink } from '../boards/link';
 import { getDrive } from '../boards/drivelog';
@@ -32,6 +33,13 @@ export type DeviceRun = {
   channels: Record<string, number>;           // seconds on each channel while scanning
   battStart?: number; battEnd?: number;
   firstAt: number; lastAt: number;
+  cells?: number;                              // LTE cell sightings (sigil-scope)
+};
+/** LTE cells heard in a run (sigil-scope boards), with or without a position. ids: one per cell (operator + cell id,
+ * or frequency + PCI), kept in the run file only; the report shows counts, operators and bands, never ids. */
+export type RunCells = {
+  sightings: number; ids: string[]; identified: string[]; operators: Record<string, number>; bands: Record<string, number>; noPos: number;
+  best?: { mhz: number; band: number; op: string; snr: number };
 };
 /** A capture as the run keeps it: k kind, n name, r strongest RSSI, f/l first/last seen, s board that heard it strongest, h most sightings by one board. */
 export type RunCapture = { k: CapKind; id: string; n: string; lat: number; lon: number; r: number; f: number; l: number; s: string; h: number };
@@ -41,6 +49,7 @@ export type Run = {
   route?: number[];                       // flat lat, lon, t (ms); runs saved before 2026-12-02 have none
   captures?: Record<string, RunCapture>;  // by kind|id since 2026-12-17 (one per device, strongest board); older runs by board|kind|id
   aircraft?: number;                      // aircraft heard while it ran (ADS-B); runs before 2026-12-09 have none
+  cells?: RunCells;                       // LTE cells (sigil-scope); runs before 2026-12-27 have none
 };
 export type RunsState = { current: Run | null; past: Run[]; loaded: boolean; error?: string };
 
@@ -159,6 +168,24 @@ function watchClaims() {
 }
 /** The board is scanning for a Rune run (not just scanning by itself since it booted). */
 export const counts = (b: BoardLive) => !!b.run && isClaimed(b.address);
+
+/** An LTE cell sighting (cells/store.ts): counted for the run and the board that heard it. */
+export function noteCell(address: string, c: { key: string; op: string; band: number; mhz: number; snr: number; hasPos: boolean }) {
+  const run = state.current;
+  if (!run) return;
+  const r = (run.cells ??= { sightings: 0, ids: [], identified: [], operators: {}, bands: {}, noPos: 0 });
+  r.sightings++;
+  if (!c.hasPos) r.noPos++;
+  if (!r.ids.includes(c.key)) {
+    r.ids.push(c.key);
+    if (c.op) { r.identified.push(c.key); r.operators[c.op] = (r.operators[c.op] ?? 0) + 1; }
+    if (c.band) r.bands[String(c.band)] = (r.bands[String(c.band)] ?? 0) + 1;
+  } else if (c.op && !r.identified.includes(c.key)) { r.identified.push(c.key); r.operators[c.op] = (r.operators[c.op] ?? 0) + 1; }
+  if (!r.best || c.snr > r.best.snr) r.best = { mhz: c.mhz, band: c.band, op: c.op, snr: c.snr };
+  const b = getLink().boards[address];
+  const d = b ? device(run, b, Date.now()) : null;
+  if (d) d.cells = (d.cells ?? 0) + 1;
+}
 
 function scanningNow() {
   const boards = Object.values(getLink().boards).filter((b) => b.status === 'connected');
@@ -332,7 +359,14 @@ export function reportText(r: Run): string {
   if (r.driveRows) row('Rune drive log', `${n(r.driveRows)} rows (Biscuits)`);
   if (r.subghzTotal) row('Sub-GHz finds', n(r.subghzTotal));
   if (r.aircraft) row('Aircraft (ADS-B)', n(r.aircraft));
-  L.push('', '  This report has no locations, network names, MAC addresses or Sub-GHz IDs.', '  Comments are included as you wrote them.', '');
+  if (r.cells?.sightings) {
+    const c = r.cells;
+    row('Cell towers', `${n(c.ids.length)} cells (${n(c.identified.length)} identified), ${n(c.sightings)} sightings${c.noPos ? `, ${n(c.noPos)} without a position` : ''}`);
+    row('Operators', Object.entries(c.operators).sort((a, b) => b[1] - a[1]).map(([op, k]) => `${operatorName(op)} ${n(k)}`).join(', '));
+    row('Cell bands', Object.entries(c.bands).sort((a, b) => b[1] - a[1]).map(([bd, k]) => `${bd} (${n(k)})`).join(', '));
+    if (c.best) row('Strongest cell', `${c.best.op ? `${operatorName(c.best.op)}, ` : ''}band ${c.best.band}, ${c.best.mhz.toFixed(1)} MHz, SNR ${c.best.snr.toFixed(1)} dB`);
+  }
+  L.push('', '  This report has no locations, network names, MAC addresses, Sub-GHz IDs or cell IDs.', '  Comments are included as you wrote them.', '');
   const devices = Object.values(r.devices).sort((a, b) => b.wifi + b.ble - (a.wifi + a.ble));
   for (const d of devices) {
     L.push(`== ${d.name}${d.kind === 'flipper' ? ' (with Flipper)' : ''} ==`);
@@ -351,6 +385,7 @@ export function reportText(r: Run): string {
     if (d.flock) row('Flock hits', n(d.flock));
     if (d.alerts) row('Alerts', n(d.alerts));
     row('Sub-GHz', subghzText(d));
+    if (d.cells) row('Cells', `${n(d.cells)} sightings`);
     row('Channels', channelText(d));
     if (d.runMs) row('GPS fix', d.satsN ? `${pct(d.fixMs, d.runMs)} of scan time, ${(d.satsSum / d.satsN).toFixed(1)} sats avg, ${d.satsMax} max` : 'none');
     if (d.maxSpd) row('Top speed', speed(d.maxSpd));

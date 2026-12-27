@@ -39,6 +39,9 @@ contextBridge.exposeInMainWorld('runeDesktop', {
   openTracks() { return ipcRenderer.invoke('track-open'); },
   subghzAppend(name, text) { return ipcRenderer.invoke('subghz-append', String(name), String(text)); },
   openSubghz() { return ipcRenderer.invoke('subghz-open'); },
+  // LTE cells from sigil-scope boards (app/src/cells/store.ts).
+  cellsAppend(name, text) { return ipcRenderer.invoke('cells-append', String(name), String(text)); },
+  openCells() { return ipcRenderer.invoke('cells-open'); },
   loraAppend(name, text) { return ipcRenderer.invoke('lora-append', String(name), String(text)); },
   openLora() { return ipcRenderer.invoke('lora-open'); },
   subghzSave(who, name, text) { return ipcRenderer.invoke('subghz-save', String(who), String(name), String(text)); },

@@ -11,6 +11,7 @@ import { claimBoard, releaseBoard } from './claims';
 import { noteAp } from '../drive/feed';
 import { dropLoraBoard, getBoardLora, onBoardLoraLine } from '../lora/boards';
 import { noteCapture } from '../map/captures';
+import { addCell } from '../cells/store';
 export type { BoardLive, FoundBoard, LinkState, LinkStatus, LocalGps } from './types';
 
 type Bridge = {
@@ -198,6 +199,8 @@ export const LOCAL_GPS = 'local-gps';
 export const LOCAL_GPS_NAME = 'this computer';
 let fixFrom: string | null = null;
 const localFresh = (now: number) => { const g = state.local; return !!g && g.mode >= 2 && g.lat != null && g.lon != null && now - g.at <= 10000; };
+const okBoardPos = (j: any) => typeof j.lat === 'number' && typeof j.lon === 'number' && !(j.lat === 0 && j.lon === 0);
+
 export function bestFix(now = Date.now()): (Fix & { from: string }) | null {
   const fresh = (b: BoardLive) => b.status === 'connected' && !!b.gps && b.gps.fix > 0 && !!b.gpsAt && now - b.gpsAt <= 10000;
   const keep = fixFrom === LOCAL_GPS ? localFresh(now) : !!fixFrom && !!state.boards[fixFrom] && fresh(state.boards[fixFrom]);
@@ -371,6 +374,8 @@ function onBiscuitLine(address: string, line: string) {
   patch(address, p);
 }
 
+const infoAsked: Record<string, number> = {};   // when 'info' was last asked again of a board that never answered it
+
 function onLine(address: string, raw: string) {
   const line = raw.replace(/^@SIGIL\s*/, '');
   let j: any;
@@ -388,16 +393,30 @@ function onLine(address: string, raw: string) {
     case 'info': {
       p.info = j; if (b.kind === 'flipper' && j.id) noteFlipperBoard(address, String(j.id));
       // An UMBRAVOX core in its Rune mode speaks Sigil and says so in fw ("umbravox/2.0.0"): it keeps its own name.
-      const brand = String(j.fw ?? '').startsWith('umbravox/') ? 'UMBRAVOX' : 'Sigil';
+      // sigil-scope (an S3 that scans cell towers only) is "Scope-": told apart from a sigil-sense S3 at a glance.
+      const brand = String(j.fw ?? '').startsWith('umbravox/') ? 'UMBRAVOX' : String(j.fw ?? '').startsWith('sigil-scope/') ? 'Scope' : 'Sigil';
       p.name = b.kind === 'dragon' ? `Dragon Detector ${j.id}` : b.kind === 'flipper' ? `${brand}-${j.id} via Flipper` : b.kind === 'usb' ? `${brand}-${j.id} via USB` : `${brand}-${j.id}`;
       break;
     }
     case 'stat': {
+      // Counts as numbers whatever a board sends (a string here once turned the BT total into text).
+      const cnt = (x: unknown) => (typeof x === 'number' && Number.isFinite(x) ? x : Number(x) || 0);
+      j.wifi = cnt(j.wifi); j.ble = cnt(j.ble); j.ch = cnt(j.ch);
       Object.assign(p, rates(b, j.wifi, j.ble, now, !!(b.stat && j.up < b.stat.up)));
       p.stat = j; p.statAt = now; p.run = !!j.run;
+      // Still no name: the board missed the 'info' asked for at connect (a USB board resets when its port opens
+      // and can still be booting). Ask again now and then until it answers.
+      if (!b.info && b.kind !== 'flipper' && b.kind !== 'biscuit' && now - (infoAsked[address] ?? 0) > 15000) {
+        infoAsked[address] = now;
+        bridge()?.send(address, 'info').catch(() => {});
+      }
       break;
     }
     case 'drive': p.run = !!j.run; break;
+    // sigil-scope: which LTE bands it sweeps. A reply without the preset list keeps the list from before.
+    case 'region': p.region = { ...j, list: Array.isArray(j.list) ? j.list : b.region?.list }; break;
+    // sigil-scope: an LTE cell. A board without GPS sends no position: Rune's own best fix stands in.
+    case 'cell': addCell(address, b.name, j, okBoardPos(j) ? null : bestFix(now)); patch(address, { heardAt: now }); return;
     // Per-AP lines: boards on USB send every one (Bluetooth boards only after "stream on").
     // Streamed lines skip the board's state entirely: at 20-80 a second, a patch per line would
     // re-render the page for nothing (stat lines keep heardAt fresh).

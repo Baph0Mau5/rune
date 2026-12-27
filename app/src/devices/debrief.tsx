@@ -57,6 +57,8 @@ export function summarize(run: Run, start: Stats | null, end: Stats | null): Deb
     { id: 'lora', label: 'LoRa', sub: 'nodes', n: uniq('lora'), color: KIND_COLOR.lora, glyph: 'LR' },
     { id: 'subghz', label: 'Sub-GHz', sub: 'decoded finds', n: Math.max(run.subghzTotal, uniq('subghz')), color: KIND_COLOR.subghz, glyph: 'SG' },
     { id: 'adsb', label: 'ADS-B', sub: 'aircraft', n: run.aircraft ?? 0, color: '#A45CFF', glyph: 'AC' },
+    // LTE cells (sigil-scope): the run's own tally counts cells heard without a position too.
+    { id: 'cell', label: 'Cells', sub: 'cell towers', n: Math.max(run.cells?.ids.length ?? 0, uniq('cell')), color: KIND_COLOR.cell, glyph: 'LT' },
   ];
   const seen = new Map<string, KindId>();
   for (const c of caps) {

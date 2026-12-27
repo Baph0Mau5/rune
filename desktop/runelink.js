@@ -110,7 +110,7 @@ function kindOf(address, svcs) {
   const ad = adverts.get(address) || {};
   const u = [...(ad.uuids || []), ...(svcs || [])];
   const name = ad.name || '';
-  if (name.startsWith('Sigil-') || u.includes(SVC)) return 'sigil';
+  if (/^(Sigil|Scope)-/.test(name) || u.includes(SVC)) return 'sigil';
   if (u.includes(B_SVC) || name === 'Biscuit') return 'biscuit';
   if (gl.isAd(u, name)) return 'biscuit'; // GhostLink, through the Biscuit path (ghostlink.js)
   if (isFlipperAd(u)) return 'flipper';
@@ -167,7 +167,7 @@ function listBoards() {
   const now = Date.now(), outl = [];
   for (const [address, a] of adverts) {
     if (now - a.seen > ADV_KEEP_MS && !links.has(address)) continue;
-    const sigil = (a.name || '').startsWith('Sigil-') || a.uuids.includes(SVC);
+    const sigil = /^(Sigil|Scope)-/.test(a.name || '') || a.uuids.includes(SVC);
     const biscuit = !sigil && (a.uuids.includes(B_SVC) || a.name === 'Biscuit');
     const ghost = !sigil && !biscuit && gl.isAd(a.uuids, a.name);
     const flipper = !sigil && !biscuit && !ghost && isFlipperAd(a.uuids);
@@ -194,7 +194,7 @@ async function onGatt(address, m) {
     // ended a discovery that failed half way as if it were done. Reconnect it, a few times, before
     // calling it old firmware.
     const ad = adverts.get(address) || {};
-    const sigilAd = (ad.name || '').startsWith('Sigil-') || (ad.uuids || []).includes(SVC);
+    const sigilAd = /^(Sigil|Scope)-/.test(ad.name || '') || (ad.uuids || []).includes(SVC);
     if (l.kind === 'sigil' && sigilAd && (l.gattRetries ?? 0) < 3) {
       const tries = (l.gattRetries ?? 0) + 1;
       console.warn(`[rune-link] ${address} service list incomplete, reconnecting (${tries}/3)`);

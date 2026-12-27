@@ -6,7 +6,12 @@ export type BoardInfo = { board: string; id: string; fw: string; chip: string; s
   /** T-Dongle bundle firmware: can switch to Rune Link ('mode link'). */
   bundle?: boolean;
   /** Running build (first 16 hex of its ELF SHA-256), and whether the flash has a spare slot for OTA. */
-  app?: string; ota?: boolean };
+  app?: string; ota?: boolean;
+  /** sigil-scope (LTE cells + Sub-GHz, fw "sigil-scope/..."): its radios and state. */
+  scope?: { radio: string; cells: boolean; log: string; xtal: string } };
+/** sigil-scope's LTE band choice ({"t":"region"}): auto picks the region from the first cell's country code. */
+export type ScopeRegion = { mode: 'auto' | 'region' | 'bands'; region: string; bands: number[]; all: boolean;
+  list?: { id: string; name: string; bands: number[] }[] };
 /** An over-the-air update under way (desktop/ota.js). */
 export type OtaJob = { via: 'ble' | 'wifi'; state: string; sent: number; size: number; note?: string; board: string; built?: string };
 export type BoardLive = {
@@ -23,6 +28,7 @@ export type BoardLive = {
   wantRun?: boolean; resumes?: number; // Biscuit: should be scanning; times Rune restarted it after a drop
   logged?: number; // rows Rune wrote to its own drive log from this board
   info?: BoardInfo;
+  region?: ScopeRegion; // sigil-scope only
   dragon?: DragonView; // Dragon Detector over USB
   stat?: { wifi: number; ble: number; up: number; ch: number; run: boolean }; statAt?: number;
   rate?: { wifi: number; ble: number }; // per minute

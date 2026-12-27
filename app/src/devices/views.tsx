@@ -1,4 +1,5 @@
 // Drive > Devices (notes per device) and Drive > Runs (how each device did, with a .txt export).
+import { operatorName } from '../cells/store';
 import { replayDebrief } from './debrief';
 import React, { useEffect, useState } from 'react';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
@@ -121,12 +122,20 @@ function DeviceStats({ d, r }: { d: DeviceRun; r: Run }) {
         <Text style={[v.title, { color: t.fg }]}>{d.name}</Text>
         <Body mute small>{[d.board, d.notes.antenna && `antenna ${d.notes.antenna}`, d.notes.firmware || d.fw].filter(Boolean).join(' · ')}</Body>
       </View>
+      {d.fw.startsWith('sigil-scope/') ? (
+      // A cell scanner (sigil-scope): it has no Wi-Fi or Bluetooth counts to show.
+      <View style={v.stats}>
+        <Stat label="CELLS" value={n(d.cells ?? 0)} sub="sightings" />
+        <Stat label="GPS FIX" value={d.runMs ? pct(d.fixMs, d.runMs) : '-'} sub={d.satsN ? `${(d.satsSum / d.satsN).toFixed(1)} sats avg` : 'Rune\'s GPS stamps its cells'} />
+      </View>
+      ) : (
       <View style={v.stats}>
         <Stat label="WI-FI" value={n(d.wifi)} sub={[perKm(d.wifi, r.distanceM), d.peakWifi ? `peak ${n(d.peakWifi)}/min` : ''].filter(Boolean).join(' · ')} />
         <Stat label="BLUETOOTH" value={n(d.ble)} sub={[perKm(d.ble, r.distanceM), d.peakBle ? `peak ${n(d.peakBle)}/min` : ''].filter(Boolean).join(' · ')} />
         <Stat label="ROWS LOGGED" value={n(d.rows)} sub={d.kind === 'biscuit' ? "in Rune's log" : 'on its card'} />
         <Stat label="GPS FIX" value={d.runMs ? pct(d.fixMs, d.runMs) : '-'} sub={d.satsN ? `${(d.satsSum / d.satsN).toFixed(1)} sats avg` : 'no fix'} />
       </View>
+      )}
       <Leader label="Scanning" value={`${dur(d.runMs)} of ${dur(d.connMs)} linked`} />
       {sg ? <Leader label="Sub-GHz" value={sg} /> : null}
       {ch ? <Leader label="Channels" value={ch} /> : null}
@@ -135,6 +144,25 @@ function DeviceStats({ d, r }: { d: DeviceRun; r: Run }) {
       {d.battStart != null ? <Leader label="Battery" value={d.battEnd != null && d.battEnd !== d.battStart ? `${d.battStart}% to ${d.battEnd}%` : `${d.battStart}%`} /> : null}
       <Leader label="Link drops" value={d.drops ? `${d.drops}${d.restarts ? ` · ${d.restarts} board restarts` : ''}` : d.restarts ? `none · ${d.restarts} board restarts` : 'none'} />
       {d.notes.comments.trim() ? <Body mute small>{d.notes.comments.trim()}</Body> : null}
+    </View>
+  );
+}
+
+/** The run's LTE cells (sigil-scope boards): counts, operators and bands; no cell IDs or places. */
+function RunCellsCard({ r }: { r: Run }) {
+  const t = useTheme();
+  const c = r.cells!;
+  return (
+    <View style={[v.card, { borderColor: t.line }]}>
+      <View style={v.head}><Text style={[v.title, { color: t.fg }]}>Cell towers</Text></View>
+      <View style={v.stats}>
+        <Stat label="CELLS" value={n(c.ids.length)} sub={`${n(c.identified.length)} identified`} />
+        <Stat label="SIGHTINGS" value={n(c.sightings)} sub={c.noPos ? `${n(c.noPos)} without a position` : 'all with a position'} />
+        <Stat label="OPERATORS" value={n(Object.keys(c.operators).length)} sub={Object.keys(c.operators).length ? 'from SIB1' : 'none decoded'} />
+      </View>
+      {Object.keys(c.operators).length ? <Leader label="Operators" value={Object.entries(c.operators).sort((a, b) => b[1] - a[1]).map(([op, k]) => `${operatorName(op)} ${n(k)}`).join(', ')} /> : null}
+      {Object.keys(c.bands).length ? <Leader label="Bands" value={Object.entries(c.bands).sort((a, b) => b[1] - a[1]).map(([bd, k]) => `${bd} (${n(k)})`).join(', ')} /> : null}
+      {c.best ? <Leader label="Strongest" value={`${c.best.op ? `${operatorName(c.best.op)}, ` : ''}band ${c.best.band}, ${c.best.mhz.toFixed(1)} MHz, SNR ${c.best.snr.toFixed(1)} dB`} /> : null}
     </View>
   );
 }
@@ -160,6 +188,7 @@ export function RunReport({ r, live, compact }: { r: Run; live?: boolean; compac
           : <HudButton label="Delete" onPress={() => setSure(true)} />) : null}
       </View>
       {msg ? <Body good={msg.ok} bad={!msg.ok} small>{msg.text}</Body> : null}
+      {r.cells?.sightings ? <RunCellsCard r={r} /> : null}
       {devices.length === 0 ? <Body mute small>No device stats in this run.</Body> : devices.map((d) => <DeviceStats key={d.key} d={d} r={r} />)}
     </View>
   );

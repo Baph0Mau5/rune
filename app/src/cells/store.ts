@@ -1,0 +1,100 @@
+// LTE cells from boards running sigil-scope ({"t":"cell",...}): the frequency, PCI and, when the board read
+// the cell's SIB1, its operator, area code and cell id. Rune keeps the recent ones on screen and appends every
+// sighting to ~/Documents/Rune/cells/rune_cells_<date>.csv. A board without GPS sends no position: Rune stamps the
+// row with its own best fix (this computer's GPS, a phone, or another board), and says which in pos_from.
+// The signal is the board's relative level in dB, not dBm. Nothing here uploads anything.
+import type { Fix } from '../boards/drivelog';
+import { noteCapture } from '../map/captures';
+import { addCapturePoint } from '../drive/track';
+import { noteCell } from '../devices/runs';
+
+export type CellSighting = {
+  at: number; from: string; mhz: number; band: number; earfcn: number; pci: number; duplex: string; prb: number;
+  mcc?: number; mnc?: number; mncd?: number; tac?: number; ci?: number;
+  sig: number; snr: number; lat?: number; lon?: number; alt?: number; posFrom: string;
+};
+export type CellState = { recent: CellSighting[]; total: number; unique: number; operators: Record<string, number>; file: string | null; writeError?: string };
+
+const MAX_RECENT = 100;
+const HEADER = 'time_utc,lat,lon,alt_m,pos_from,rat,mhz,band,earfcn,pci,duplex,prb,mcc,mnc,tac,cell_id,signal_db_rel,snr_db,source\n';
+
+const files = (): { cellsAppend(n: string, t: string): Promise<string>; openCells(): Promise<void> } | undefined =>
+  (typeof window !== 'undefined' ? (window as any).runeDesktop : undefined);
+
+let state: CellState = { recent: [], total: 0, unique: 0, operators: {}, file: null };
+const seen = new Set<string>();
+const listeners = new Set<(s: CellState) => void>();
+const notify = () => listeners.forEach((l) => l(state));
+export const getCells = () => state;
+export function subscribeCells(cb: (s: CellState) => void) { listeners.add(cb); cb(state); return () => { listeners.delete(cb); }; }
+export const openCellsFolder = () => files()?.openCells();
+
+const pad = (n: number) => String(n).padStart(2, '0');
+const utc = (d: Date) => `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())} ${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}:${pad(d.getUTCSeconds())}`;
+const csv = (s: string) => (/[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s);
+const num = (v: unknown): number | undefined => (typeof v === 'number' && Number.isFinite(v) ? v : undefined);
+const okPos = (lat?: number, lon?: number) => lat != null && lon != null && Math.abs(lat) <= 90 && Math.abs(lon) <= 180 && !(lat === 0 && lon === 0);
+
+// The big operators by MCC/MNC, for reports; anything else shows its code.
+const OPERATORS: Record<string, string> = {
+  '310/260': 'T-Mobile', '310/410': 'AT&T', '311/480': 'Verizon', '310/120': 'Sprint', '312/530': 'Sprint',
+  '313/340': 'Dish', '311/580': 'US Cellular', '310/150': 'AT&T', '310/030': 'AT&T', '302/720': 'Rogers', '302/610': 'Bell',
+  '302/220': 'Telus', '334/020': 'Telcel', '334/050': 'AT&T Mexico', '234/15': 'Vodafone UK', '234/10': 'O2 UK',
+  '234/30': 'EE', '234/20': 'Three UK', '262/01': 'Telekom', '262/02': 'Vodafone DE', '262/03': 'O2 DE',
+};
+export const operatorName = (op: string) => (OPERATORS[op] ? `${OPERATORS[op]} (${op})` : op);
+
+/** "310/260": the operator of a cell that gave its SIB1. */
+export const operatorOf = (c: CellSighting) => (c.mcc != null && c.mnc != null ? `${String(c.mcc).padStart(3, '0')}/${String(c.mnc).padStart(c.mncd ?? 2, '0')}` : '');
+
+let pending = '';
+let writing = false;
+function append(text: string) {
+  if (!state.file) {
+    const d = new Date();
+    state = { ...state, file: `rune_cells_${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}_${pad(d.getHours())}-${pad(d.getMinutes())}-${pad(d.getSeconds())}.csv` };
+    pending = HEADER;
+  }
+  pending += text;
+  flush();
+}
+async function flush() {
+  const f = files();
+  if (!f || writing || !pending || !state.file) return;
+  writing = true;
+  const chunk = pending; pending = '';
+  try { await f.cellsAppend(state.file, chunk); if (state.writeError) { state = { ...state, writeError: undefined }; notify(); } }
+  catch (e: any) { pending = chunk + pending; state = { ...state, writeError: String(e?.message ?? e) }; notify(); }
+  finally { writing = false; if (pending) setTimeout(flush, 1000); }
+}
+
+/** A {"t":"cell"} line from a board link; fix: Rune's best position, used when the board sent none. */
+export function addCell(address: string, from: string, j: any, fix: (Fix & { from: string }) | null) {
+  const own = okPos(num(j.lat), num(j.lon));
+  const c: CellSighting = {
+    at: Date.now(), from, mhz: num(j.mhz) ?? 0, band: num(j.band) ?? 0, earfcn: num(j.earfcn) ?? -1, pci: num(j.pci) ?? -1,
+    duplex: typeof j.duplex === 'string' ? j.duplex.slice(0, 3) : '', prb: num(j.prb) ?? 0,
+    mcc: num(j.mcc), mnc: num(j.mnc), mncd: num(j.mncd), tac: num(j.tac), ci: num(j.ci),
+    sig: num(j.sig) ?? 0, snr: num(j.snr) ?? 0,
+    lat: own ? j.lat : fix?.lat, lon: own ? j.lon : fix?.lon, alt: own ? num(j.alt) : fix?.alt,
+    posFrom: own ? 'board' : fix ? fix.from : '',
+  };
+  const key = c.ci != null ? `${operatorOf(c)}:${c.ci}` : `${c.mhz}:${c.pci}`;
+  const fresh = !seen.has(key);
+  if (fresh) seen.add(key);
+  const op = operatorOf(c);
+  const operators = op ? { ...state.operators, [op]: (state.operators[op] ?? 0) + 1 } : state.operators;
+  state = { ...state, recent: [c, ...state.recent].slice(0, MAX_RECENT), total: state.total + 1, unique: seen.size, operators };
+  notify();
+  // This run's tally (the post-drive breakdown), with or without a position.
+  noteCell(address, { key, op, band: c.band, mhz: c.mhz, snr: c.snr, hasPos: c.lat != null && c.lon != null });
+  // Drive > Live map: a dot where each cell was first heard.
+  if (fresh && c.lat != null && c.lon != null) addCapturePoint({ lat: c.lat, lon: c.lon, kind: 'cell', label: `${op || 'LTE'} PCI ${c.pci} · ${c.mhz.toFixed(1)} MHz` });
+  // The Map tab: one point per cell, where this board heard it strongest (Rune's fix when the board has none).
+  noteCapture({ src: address, srcName: from, kind: 'cell', id: key, label: `${op || 'LTE'} PCI ${c.pci}`,
+    detail: `band ${c.band} · ${c.mhz.toFixed(1)} MHz${c.ci != null ? ` · cell ${c.ci}` : ''} · SNR ${c.snr.toFixed(1)} dB`,
+    rssi: c.sig, lat: own ? c.lat : undefined, lon: own ? c.lon : undefined });
+  const p = (v?: number, d = 6) => (v == null ? '' : v.toFixed(d));
+  append([utc(new Date(c.at)), p(c.lat), p(c.lon), p(c.alt, 1), csv(c.posFrom), 'lte', c.mhz.toFixed(1), c.band, c.earfcn, c.pci, c.duplex,
+    c.prb, c.mcc ?? '', c.mnc ?? '', c.tac ?? '', c.ci ?? '', c.sig.toFixed(1), c.snr.toFixed(1), csv(from)].join(',') + '\n');
+}

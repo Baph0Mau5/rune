@@ -1,6 +1,7 @@
 // Flasher > Over the air: update sigil-sense boards without plugging them in, over Bluetooth (the
 // board's own link, directly or through a Rune Link) or Wi-Fi (the board downloads from Rune).
 // desktop/ota.js does the work; the board checks the image's SHA-256 and rolls back a bad build.
+import { isScopeBoard } from '../boards/scope';
 import React, { useEffect, useState } from 'react';
 import { Text, TextInput, View } from 'react-native';
 import { Bar, Body, Heading, HudButton, Panel, Rule, Tag } from '../hudkit';
@@ -36,7 +37,7 @@ const STATE_TEXT: Record<string, string> = {
 };
 
 /** The sigil-sense boards Rune has (not Flippers, Biscuits or Dragon Detectors). */
-const sigilBoards = (boards: Record<string, BoardLive>) => Object.values(boards).filter((b) => b.info && (!b.kind || b.kind === 'sigil' || b.kind === 'usb'));
+const sigilBoards = (boards: Record<string, BoardLive>) => Object.values(boards).filter((b) => b.info && !isScopeBoard(b) && (!b.kind || b.kind === 'sigil' || b.kind === 'usb')); // a cell scanner takes no sigil-sense firmware
 
 export function OtaView() {
   const t = useTheme();
