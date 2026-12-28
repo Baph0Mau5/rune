@@ -8,7 +8,7 @@ import { MONO, MONO_MED, useTheme, accA } from '../ui';
 import { HIDDEN, usePrivacy } from '../privacy';
 import { MissedLogs } from '../boards/sdviews';
 
-type Per = { status: 'done' | 'waiting' | 'failed' | 'writing' | 'empty' | 'big'; text?: string };
+type Per = { status: 'done' | 'waiting' | 'failed' | 'writing' | 'empty' | 'big' | 'na'; text?: string };
 type LogFile = { file: string; name: string; source: string; rows: number; size: number; mtime: number; writing: boolean; per: Record<string, Per> };
 type Service = { id: string; name: string; ready: boolean; custom: boolean; url?: string };
 type Result = { at: number; ok: boolean; text: string };
@@ -37,6 +37,7 @@ const ADSB_NAME: Record<string, string> = { wdgwars: 'WDGWars', wardrift: 'WarDr
 const STATUS: Record<Per['status'], { label: string; kind: 'plain' | 'lime' | 'pink' }> = {
   done: { label: 'SENT', kind: 'lime' }, waiting: { label: 'WAITING', kind: 'plain' }, failed: { label: 'FAILED', kind: 'pink' },
   writing: { label: 'RECORDING', kind: 'plain' }, empty: { label: 'EMPTY', kind: 'plain' }, big: { label: 'TOO BIG', kind: 'pink' },
+  na: { label: 'NOT TAKEN', kind: 'plain' },
 };
 const when = (at: number) => new Date(at).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
 const num = (v: string | number) => (typeof v === 'number' ? v.toLocaleString() : v);

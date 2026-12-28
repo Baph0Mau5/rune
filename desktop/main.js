@@ -425,6 +425,18 @@ async function createWindow() {
     await fs.promises.appendFile(file, String(text), 'utf8');
     return file;
   });
+  // The same cells written as WiGLE CSV for WiGLE and WDGWars (only sightings with a position and a full
+  // cell identity): ~/Documents/Rune/cells/upload, picked up by SIGINT > Uploads (uploads.js).
+  ipcMain.handle('cells-upload-append', async (e, name, text) => {
+    if (!ownFrame(e)) throw new Error('not allowed');
+    const clean = path.basename(String(name)).replace(/[^A-Za-z0-9._-]/g, '_');
+    if (!clean.endsWith('.csv')) throw new Error('cell logs are .csv files');
+    const dir = path.join(cellsDir(), 'upload');
+    await fs.promises.mkdir(dir, { recursive: true });
+    const file = path.join(dir, clean);
+    await fs.promises.appendFile(file, String(text), 'utf8');
+    return file;
+  });
   ipcMain.handle('cells-open', async (e) => {
     if (!ownFrame(e)) return;
     await fs.promises.mkdir(cellsDir(), { recursive: true });

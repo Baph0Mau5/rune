@@ -1,5 +1,8 @@
 // SIGINT > Uploads (main process): Wi-Fi and Bluetooth logs (WiGLE CSV) that a service still lacks,
 // sent to WiGLE, WDGWars, WarDrift and your own endpoints set to "Wi-Fi + Bluetooth (WiGLE CSV)".
+// Cell tower logs (sigil-scope boards, written by cells/store.ts to Documents/Rune/cells/upload) go
+// to WiGLE and WDGWars only: both take cell rows in WiGLE's format, and WarDrift refuses rows
+// without a MAC address (invalid_mac). Your own endpoints are sent Wi-Fi and Bluetooth only.
 // Keys come from the keyring (keys.js). ADS-B goes through adsb-upload.js; this page shows both.
 //
 // The logs: Rune's own drives (Documents/Rune/drives) and, when the master log is found, the board
@@ -26,6 +29,9 @@ const adsbUpload = require('./adsb-upload');
 const UA = 'Rune/0.1 (+sigil)';
 const STILL_WRITING_MS = 3 * 60 * 1000;
 const WARDRIFT_MAX = 10 * 1024 * 1024;
+const CELL_SERVICES = new Set(['wigle', 'wdg']);
+/** Whether this service takes this log at all (cell logs: WiGLE and WDGWars only). */
+const takes = (svc, log) => log.kind !== 'cells' || CELL_SERVICES.has(svc.id);
 const BUILTIN = [
   { id: 'wigle', slot: 'wigle', name: 'WiGLE', url: 'https://api.wigle.net/api/v2/file/upload' },
   { id: 'wdg', slot: 'wdgwars', name: 'WDGWars', url: 'https://wdgwars.pl/api/v2/upload-csv' },
@@ -65,14 +71,15 @@ function logs() {
   const out = [];
   // live: Rune's own drive logs grow while a run goes, so a recent one counts as still being written.
   // Board SD upload copies are written whole at once: they can go up in the same send as the drive.
-  const add = (dir, source, live = false) => {
+  const add = (dir, source, live = false, kind = 'wifi') => {
     for (const f of csvFiles(dir)) {
       let st; try { st = fs.statSync(f); } catch { continue; }
       if (!isWigle(f)) continue;
-      out.push({ file: f, name: path.basename(f), dir, source, size: st.size, mtime: st.mtimeMs, rows: rowCount(f, st), writing: live && Date.now() - st.mtimeMs < STILL_WRITING_MS });
+      out.push({ file: f, name: path.basename(f), dir, source, kind, size: st.size, mtime: st.mtimeMs, rows: rowCount(f, st), writing: live && Date.now() - st.mtimeMs < STILL_WRITING_MS });
     }
   };
   add(path.join(documents, 'Rune', 'drives'), 'Rune drive', true);
+  add(path.join(documents, 'Rune', 'cells', 'upload'), 'Rune cell towers', true, 'cells');
   const md = masterDir();
   if (md) add(path.join(md, 'pending-upload'), 'Master log, waiting');
   for (const d of boardUploadDirs()) add(d, `${path.basename(path.dirname(d))} SD log`);
@@ -179,7 +186,8 @@ async function state() {
     const per = {};
     for (const s of svcs) {
       const k = `${s.id}|${l.file}`;
-      if (hasReceipt(l, s.id, db(l.dir))) per[s.id] = { status: 'done' };
+      if (!takes(s, l)) per[s.id] = { status: 'na', text: `${s.name} takes no cell towers` };
+      else if (hasReceipt(l, s.id, db(l.dir))) per[s.id] = { status: 'done' };
       else if (!l.rows) per[s.id] = { status: 'empty' };
       else if (l.writing) per[s.id] = { status: 'writing' };
       else if (s.id === 'wardrift' && l.size > WARDRIFT_MAX) per[s.id] = { status: 'big', text: 'over 10 MiB' };
@@ -206,7 +214,7 @@ async function run(only, withAdsb = true, skip = null) {
   try {
     const svcs = (await services()).filter((s) => s.ready && picked(only, s.id));
     for (const s of svcs) {
-      const todo = logs().filter((l) => l.rows && !l.writing && !(skip && skip(s, l)) && !hasReceipt(l, s.id, readDb(l.dir)) && !(s.id === 'wardrift' && l.size > WARDRIFT_MAX));
+      const todo = logs().filter((l) => takes(s, l) && l.rows && !l.writing && !(skip && skip(s, l)) && !hasReceipt(l, s.id, readDb(l.dir)) && !(s.id === 'wardrift' && l.size > WARDRIFT_MAX));
       if (!todo.length) { lastRun[s.id] = { at: Date.now(), ok: true, text: 'Nothing new to send.' }; continue; }
       let sent = 0, dup = 0, stop = null;
       for (let i = 0; i < todo.length; i++) {
@@ -266,7 +274,7 @@ async function autoTick() {
   const ls = logs();
   // A file a service turned down 3 times is left for sending by hand (SIGINT > Uploads shows why).
   const skip = (s, l) => (last[`${s.id}|${l.file}`]?.fails || 0) >= AUTO_MAX_FAILS;
-  const due = svcs.some((s) => ls.some((l) => l.rows && !l.writing && !skip(s, l) && !hasReceipt(l, s.id, readDb(l.dir)) && !(s.id === 'wardrift' && l.size > WARDRIFT_MAX)));
+  const due = svcs.some((s) => ls.some((l) => takes(s, l) && l.rows && !l.writing && !skip(s, l) && !hasReceipt(l, s.id, readDb(l.dir)) && !(s.id === 'wardrift' && l.size > WARDRIFT_MAX)));
   if (!due) return;
   await run(svcs.map((s) => s.id), auto.adsb, skip);
   const bad = svcs.filter((s) => lastRun[s.id] && !lastRun[s.id].ok);
@@ -477,7 +485,7 @@ function receiptCounts() {
   const out = {};
   const name = (svc) => (svc === 'wdg' ? 'wdgwars' : svc);
   const md = masterDir();
-  for (const dir of [path.join(documents, 'Rune', 'drives'), ...(md ? [path.join(md, 'pending-upload')] : []), ...boardUploadDirs()]) {
+  for (const dir of [path.join(documents, 'Rune', 'drives'), path.join(documents, 'Rune', 'cells', 'upload'), ...(md ? [path.join(md, 'pending-upload')] : []), ...boardUploadDirs()]) {
     for (const per of Object.values(readDb(dir).files || {})) for (const [svc, e] of Object.entries(per || {})) if (e?.uploaded && !e.duplicate) out[name(svc)] = (out[name(svc)] || 0) + 1;
   }
   return out;

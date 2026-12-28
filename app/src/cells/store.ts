@@ -3,6 +3,12 @@
 // sighting to ~/Documents/Rune/cells/rune_cells_<date>.csv. A board without GPS sends no position: Rune stamps the
 // row with its own best fix (this computer's GPS, a phone, or another board), and says which in pos_from.
 // The signal is the board's relative level in dB, not dBm. Nothing here uploads anything.
+//
+// Uploads: sightings with a position and a full cell identity (MCC, MNC, TAC and cell id) are also written as
+// WiGLE CSV 1.6 to ~/Documents/Rune/cells/upload/, which SIGINT > Uploads sends to WiGLE and WDGWars (WarDrift takes
+// no cells). The rows read as WiGLE's own Android app writes them: MAC = <MCC><MNC>_<TAC>_<cell id>, AuthMode =
+// LTE;<MCC><MNC>, Channel = EARFCN, Type = LTE. RSSI is the board's relative level, as sigil-scope writes on its SD.
+// A cell is written at most once a minute, sooner when it is 5 dB stronger than the last row.
 import type { Fix } from '../boards/drivelog';
 import { noteCapture } from '../map/captures';
 import { addCapturePoint } from '../drive/track';
@@ -18,7 +24,12 @@ export type CellState = { recent: CellSighting[]; total: number; unique: number;
 const MAX_RECENT = 100;
 const HEADER = 'time_utc,lat,lon,alt_m,pos_from,rat,mhz,band,earfcn,pci,duplex,prb,mcc,mnc,tac,cell_id,signal_db_rel,snr_db,source\n';
 
-const files = (): { cellsAppend(n: string, t: string): Promise<string>; openCells(): Promise<void> } | undefined =>
+const WIGLE_HEADER =
+  'WigleWifi-1.6,appRelease=rune/0.1,model=Rune,release=0.1,device=rune,display=,board=sigil-scope,brand=Rune,star=Sol,body=3,subBody=0\n' +
+  'MAC,SSID,AuthMode,FirstSeen,Channel,Frequency,RSSI,CurrentLatitude,CurrentLongitude,AltitudeMeters,AccuracyMeters,RCOIs,MfgrId,Type\n';
+const REWRITE_MS = 60 * 1000, REWRITE_DB = 5;
+
+const files = (): { cellsAppend(n: string, t: string): Promise<string>; cellsUploadAppend?(n: string, t: string): Promise<string>; openCells(): Promise<void> } | undefined =>
   (typeof window !== 'undefined' ? (window as any).runeDesktop : undefined);
 
 let state: CellState = { recent: [], total: 0, unique: 0, operators: {}, file: null };
@@ -58,6 +69,36 @@ function append(text: string) {
   pending += text;
   flush();
 }
+// The upload copy (WiGLE CSV): its own file, started with the first sighting that qualifies.
+let upFile: string | null = null, upPending = '', upWriting = false;
+const upLast = new Map<string, { at: number; sig: number }>();
+function wigleRow(c: CellSighting, op: string) {
+  if (c.mcc == null || c.mnc == null || !c.mcc || !c.tac || !c.ci || !okPos(c.lat, c.lon)) return;
+  const id = `${String(c.mcc).padStart(3, '0')}${String(c.mnc).padStart(c.mncd ?? 2, '0')}`;
+  const mac = `${id}_${c.tac}_${c.ci}`;
+  const prev = upLast.get(mac);
+  if (prev && c.at - prev.at < REWRITE_MS && c.sig < prev.sig + REWRITE_DB) return;
+  upLast.set(mac, { at: c.at, sig: c.sig });
+  if (!upFile) {
+    const d = new Date(c.at);
+    upFile = `rune_cells_${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}_${pad(d.getHours())}-${pad(d.getMinutes())}-${pad(d.getSeconds())}.csv`;
+    upPending = WIGLE_HEADER;
+  }
+  const rssi = Math.min(-1, Math.round(c.sig));
+  upPending += `${mac},${csv(OPERATORS[op] ?? '')},LTE;${id},${utc(new Date(c.at))},${c.earfcn >= 0 ? c.earfcn : ''},,${rssi},` +
+    `${c.lat!.toFixed(6)},${c.lon!.toFixed(6)},${c.alt != null ? c.alt.toFixed(1) : ''},,,,LTE\n`;
+  upFlush();
+}
+async function upFlush() {
+  const f = files();
+  if (!f?.cellsUploadAppend || upWriting || !upPending || !upFile) return;
+  upWriting = true;
+  const chunk = upPending; upPending = '';
+  try { await f.cellsUploadAppend(upFile, chunk); }
+  catch { upPending = chunk + upPending; }
+  finally { upWriting = false; if (upPending) setTimeout(upFlush, 1000); }
+}
+
 async function flush() {
   const f = files();
   if (!f || writing || !pending || !state.file) return;
@@ -94,6 +135,7 @@ export function addCell(address: string, from: string, j: any, fix: (Fix & { fro
   noteCapture({ src: address, srcName: from, kind: 'cell', id: key, label: `${op || 'LTE'} PCI ${c.pci}`,
     detail: `band ${c.band} · ${c.mhz.toFixed(1)} MHz${c.ci != null ? ` · cell ${c.ci}` : ''} · SNR ${c.snr.toFixed(1)} dB`,
     rssi: c.sig, lat: own ? c.lat : undefined, lon: own ? c.lon : undefined });
+  wigleRow(c, op);
   const p = (v?: number, d = 6) => (v == null ? '' : v.toFixed(d));
   append([utc(new Date(c.at)), p(c.lat), p(c.lon), p(c.alt, 1), csv(c.posFrom), 'lte', c.mhz.toFixed(1), c.band, c.earfcn, c.pci, c.duplex,
     c.prb, c.mcc ?? '', c.mnc ?? '', c.tac ?? '', c.ci ?? '', c.sig.toFixed(1), c.snr.toFixed(1), csv(from)].join(',') + '\n');
