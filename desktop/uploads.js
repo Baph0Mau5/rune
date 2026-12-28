@@ -1,8 +1,8 @@
 // SIGINT > Uploads (main process): Wi-Fi and Bluetooth logs (WiGLE CSV) that a service still lacks,
 // sent to WiGLE, WDGWars, WarDrift and your own endpoints set to "Wi-Fi + Bluetooth (WiGLE CSV)".
 // Cell tower logs (sigil-scope boards, written by cells/store.ts to Documents/Rune/cells/upload) go
-// to WiGLE and WDGWars only: both take cell rows in WiGLE's format, and WarDrift refuses rows
-// without a MAC address (invalid_mac). Your own endpoints are sent Wi-Fi and Bluetooth only.
+// to WiGLE, WDGWars and WarDrift, which all take cell rows in WiGLE's format (WarDrift credited a
+// test upload on 2026-12-27). Your own endpoints are sent Wi-Fi and Bluetooth only.
 // Keys come from the keyring (keys.js). ADS-B goes through adsb-upload.js; this page shows both.
 //
 // The logs: Rune's own drives (Documents/Rune/drives) and, when the master log is found, the board
@@ -36,8 +36,8 @@ const SHARED_MAX = 39 * 1000 * 1000;
 const MAX_BYTES = { wdg: SHARED_MAX, wardrift: SHARED_MAX };
 const tooBig = (svc, log) => MAX_BYTES[svc.id] != null && log.size > MAX_BYTES[svc.id];
 const capText = (svc) => `over ${MAX_BYTES[svc.id] / 1e6} MB`;
-const CELL_SERVICES = new Set(['wigle', 'wdg']);
-/** Whether this service takes this log at all (cell logs: WiGLE and WDGWars only). */
+const CELL_SERVICES = new Set(['wigle', 'wdg', 'wardrift']);
+/** Whether this service takes this log at all (cell logs: the three services, not your own endpoints). */
 const takes = (svc, log) => log.kind !== 'cells' || CELL_SERVICES.has(svc.id);
 const BUILTIN = [
   { id: 'wigle', slot: 'wigle', name: 'WiGLE', url: 'https://api.wigle.net/api/v2/file/upload' },
@@ -193,7 +193,7 @@ async function state() {
     const per = {};
     for (const s of svcs) {
       const k = `${s.id}|${l.file}`;
-      if (!takes(s, l)) per[s.id] = { status: 'na', text: `${s.name} takes no cell towers` };
+      if (!takes(s, l)) per[s.id] = { status: 'na', text: `${s.name} is sent Wi-Fi and Bluetooth only` };
       else if (hasReceipt(l, s.id, db(l.dir))) per[s.id] = { status: 'done' };
       else if (!l.rows) per[s.id] = { status: 'empty' };
       else if (l.writing) per[s.id] = { status: 'writing' };

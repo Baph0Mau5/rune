@@ -5,8 +5,7 @@
 // The signal is the board's relative level in dB, not dBm. Nothing here uploads anything.
 //
 // Uploads: sightings with a position and a full cell identity (MCC, MNC, TAC and cell id) are also written as
-// WiGLE CSV 1.6 to ~/Documents/Rune/cells/upload/, which SIGINT > Uploads sends to WiGLE and WDGWars (WarDrift takes
-// no cells). The rows read as WiGLE's own Android app writes them: MAC = <MCC><MNC>_<TAC>_<cell id>, AuthMode =
+// WiGLE CSV 1.6 to ~/Documents/Rune/cells/upload/, which SIGINT > Uploads sends to WiGLE, WDGWars and WarDrift. The rows read as WiGLE's own Android app writes them: MAC = <MCC><MNC>_<TAC>_<cell id>, AuthMode =
 // LTE;<MCC><MNC>, Channel = EARFCN, Type = LTE. RSSI is the board's relative level, as sigil-scope writes on its SD.
 // A cell is written at most once a minute, sooner when it is 5 dB stronger than the last row. Like the drive
 // log, the file is written in parts of under 39 MB (boards/logparts.ts).
