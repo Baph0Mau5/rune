@@ -8,11 +8,13 @@
 // WiGLE CSV 1.6 to ~/Documents/Rune/cells/upload/, which SIGINT > Uploads sends to WiGLE and WDGWars (WarDrift takes
 // no cells). The rows read as WiGLE's own Android app writes them: MAC = <MCC><MNC>_<TAC>_<cell id>, AuthMode =
 // LTE;<MCC><MNC>, Channel = EARFCN, Type = LTE. RSSI is the board's relative level, as sigil-scope writes on its SD.
-// A cell is written at most once a minute, sooner when it is 5 dB stronger than the last row.
+// A cell is written at most once a minute, sooner when it is 5 dB stronger than the last row. Like the drive
+// log, the file is written in parts of under 39 MB (boards/logparts.ts).
 import type { Fix } from '../boards/drivelog';
 import { noteCapture } from '../map/captures';
 import { addCapturePoint } from '../drive/track';
 import { noteCell } from '../devices/runs';
+import { PartedLog } from '../boards/logparts';
 
 export type CellSighting = {
   at: number; from: string; mhz: number; band: number; earfcn: number; pci: number; duplex: string; prb: number;
@@ -70,7 +72,7 @@ function append(text: string) {
   flush();
 }
 // The upload copy (WiGLE CSV): its own file, started with the first sighting that qualifies.
-let upFile: string | null = null, upPending = '', upWriting = false;
+let up: PartedLog | null = null;
 const upLast = new Map<string, { at: number; sig: number }>();
 function wigleRow(c: CellSighting, op: string) {
   if (c.mcc == null || c.mnc == null || !c.mcc || !c.tac || !c.ci || !okPos(c.lat, c.lon)) return;
@@ -79,24 +81,23 @@ function wigleRow(c: CellSighting, op: string) {
   const prev = upLast.get(mac);
   if (prev && c.at - prev.at < REWRITE_MS && c.sig < prev.sig + REWRITE_DB) return;
   upLast.set(mac, { at: c.at, sig: c.sig });
-  if (!upFile) {
+  if (!up) {
     const d = new Date(c.at);
-    upFile = `rune_cells_${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}_${pad(d.getHours())}-${pad(d.getMinutes())}-${pad(d.getSeconds())}.csv`;
-    upPending = WIGLE_HEADER;
+    up = new PartedLog(`rune_cells_${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}_${pad(d.getHours())}-${pad(d.getMinutes())}-${pad(d.getSeconds())}.csv`,
+      WIGLE_HEADER, (name, text) => {
+        const f = files();
+        return f?.cellsUploadAppend ? f.cellsUploadAppend(name, text) : Promise.reject(new Error('no desktop'));
+      });
   }
   const rssi = Math.min(-1, Math.round(c.sig));
-  upPending += `${mac},${csv(OPERATORS[op] ?? '')},LTE;${id},${utc(new Date(c.at))},${c.earfcn >= 0 ? c.earfcn : ''},,${rssi},` +
-    `${c.lat!.toFixed(6)},${c.lon!.toFixed(6)},${c.alt != null ? c.alt.toFixed(1) : ''},,,,LTE\n`;
+  up.add(`${mac},${csv(OPERATORS[op] ?? '')},LTE;${id},${utc(new Date(c.at))},${c.earfcn >= 0 ? c.earfcn : ''},,${rssi},` +
+    `${c.lat!.toFixed(6)},${c.lon!.toFixed(6)},${c.alt != null ? c.alt.toFixed(1) : ''},,,,LTE\n`);
   upFlush();
 }
 async function upFlush() {
-  const f = files();
-  if (!f?.cellsUploadAppend || upWriting || !upPending || !upFile) return;
-  upWriting = true;
-  const chunk = upPending; upPending = '';
-  try { await f.cellsUploadAppend(upFile, chunk); }
-  catch { upPending = chunk + upPending; }
-  finally { upWriting = false; if (upPending) setTimeout(upFlush, 1000); }
+  if (!up?.pending) return;
+  try { await up.flush(); } catch { /* kept queued */ }
+  if (up?.pending) setTimeout(upFlush, 1000);   // rows queued while a write was going, or a failed write
 }
 
 async function flush() {

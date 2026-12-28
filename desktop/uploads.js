@@ -16,8 +16,11 @@
 //
 // Formats and answers follow sigil-sense (main/upload.c, upload_fmt.c), which uploads the same files:
 //   WiGLE:    POST https://api.wigle.net/api/v2/file/upload  multipart "file", HTTP Basic (API name : token)
-//   WDGWars:  POST https://wdgwars.pl/api/v2/upload-csv      multipart "file", X-API-Key
-//   WarDrift: POST https://wardrift.net/v1/ingest/signals    the CSV as the body (text/csv), X-API-Key, X-File-Name; 10 MiB at most
+//   WDGWars:  POST https://wdgwars.pl/api/v2/upload-csv      multipart "file", X-API-Key (the service takes 40 MB)
+//   WarDrift: POST https://wardrift.net/v1/ingest/signals    the CSV as the body (text/csv), X-API-Key, X-File-Name (50 MB)
+// Both get the same files, with one cap of 39 MB: Rune's own logs are written in parts under it
+// (app/src/boards/logparts.ts), and a bigger file from elsewhere (a board's SD log) shows TOO BIG for
+// both and goes to neither, so the two services always hold the same logs.
 const fs = require('fs');
 const https = require('https');
 const path = require('path');
@@ -28,7 +31,11 @@ const adsbUpload = require('./adsb-upload');
 
 const UA = 'Rune/0.1 (+sigil)';
 const STILL_WRITING_MS = 3 * 60 * 1000;
-const WARDRIFT_MAX = 10 * 1024 * 1024;
+// One cap for WDGWars and WarDrift (decimal MB), the same as a log part's (logparts.ts PART_MAX_BYTES).
+const SHARED_MAX = 39 * 1000 * 1000;
+const MAX_BYTES = { wdg: SHARED_MAX, wardrift: SHARED_MAX };
+const tooBig = (svc, log) => MAX_BYTES[svc.id] != null && log.size > MAX_BYTES[svc.id];
+const capText = (svc) => `over ${MAX_BYTES[svc.id] / 1e6} MB`;
 const CELL_SERVICES = new Set(['wigle', 'wdg']);
 /** Whether this service takes this log at all (cell logs: WiGLE and WDGWars only). */
 const takes = (svc, log) => log.kind !== 'cells' || CELL_SERVICES.has(svc.id);
@@ -146,8 +153,8 @@ const reason = (j, text) => (j && (j.message || j.error) ? String(j.message || j
 async function sendOne(svc, log) {
   const data = fs.readFileSync(log.file);
   let r;
+  if (MAX_BYTES[svc.id] != null && data.length > MAX_BYTES[svc.id]) return { result: 'big', text: `${capText(svc)}: too big to send to ${svc.name}` };
   if (svc.id === 'wardrift') {
-    if (data.length > WARDRIFT_MAX) return { result: 'big', text: 'over 10 MiB: WarDrift refuses it' };
     r = await post(svc.url, data, { 'Content-Type': 'text/csv', 'X-API-Key': await keys.get('wardrift'), 'X-File-Name': log.name });
   } else {
     const m = multipart(log.name, data);
@@ -190,7 +197,7 @@ async function state() {
       else if (hasReceipt(l, s.id, db(l.dir))) per[s.id] = { status: 'done' };
       else if (!l.rows) per[s.id] = { status: 'empty' };
       else if (l.writing) per[s.id] = { status: 'writing' };
-      else if (s.id === 'wardrift' && l.size > WARDRIFT_MAX) per[s.id] = { status: 'big', text: 'over 10 MiB' };
+      else if (tooBig(s, l)) per[s.id] = { status: 'big', text: capText(s) };
       else per[s.id] = { status: last[k] && !last[k].ok ? 'failed' : 'waiting', text: last[k]?.text };
     }
     return { file: l.file, name: l.name, source: l.source, rows: l.rows, size: l.size, mtime: l.mtime, writing: l.writing, per };
@@ -214,7 +221,7 @@ async function run(only, withAdsb = true, skip = null) {
   try {
     const svcs = (await services()).filter((s) => s.ready && picked(only, s.id));
     for (const s of svcs) {
-      const todo = logs().filter((l) => takes(s, l) && l.rows && !l.writing && !(skip && skip(s, l)) && !hasReceipt(l, s.id, readDb(l.dir)) && !(s.id === 'wardrift' && l.size > WARDRIFT_MAX));
+      const todo = logs().filter((l) => takes(s, l) && l.rows && !l.writing && !(skip && skip(s, l)) && !hasReceipt(l, s.id, readDb(l.dir)) && !tooBig(s, l));
       if (!todo.length) { lastRun[s.id] = { at: Date.now(), ok: true, text: 'Nothing new to send.' }; continue; }
       let sent = 0, dup = 0, stop = null;
       for (let i = 0; i < todo.length; i++) {
@@ -274,7 +281,7 @@ async function autoTick() {
   const ls = logs();
   // A file a service turned down 3 times is left for sending by hand (SIGINT > Uploads shows why).
   const skip = (s, l) => (last[`${s.id}|${l.file}`]?.fails || 0) >= AUTO_MAX_FAILS;
-  const due = svcs.some((s) => ls.some((l) => takes(s, l) && l.rows && !l.writing && !skip(s, l) && !hasReceipt(l, s.id, readDb(l.dir)) && !(s.id === 'wardrift' && l.size > WARDRIFT_MAX)));
+  const due = svcs.some((s) => ls.some((l) => takes(s, l) && l.rows && !l.writing && !skip(s, l) && !hasReceipt(l, s.id, readDb(l.dir)) && !tooBig(s, l)));
   if (!due) return;
   await run(svcs.map((s) => s.id), auto.adsb, skip);
   const bad = svcs.filter((s) => lastRun[s.id] && !lastRun[s.id].ok);
