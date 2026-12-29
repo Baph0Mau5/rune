@@ -17,3 +17,13 @@ export function gpsState(b: Board, now: number): GpsState {
   if (b.gpsstat?.data === false) return { state: 'silent' };
   return { state: 'none' };
 }
+
+/** The connected board whose receiver is searching and sees the most satellites: what to say instead of "no fix". */
+export function searchingBoard(boards: (Board & { name: string; status: string })[], now: number): { name: string; view: number } | null {
+  let best: { name: string; view: number } | null = null;
+  for (const b of boards) {
+    const g = b.status === 'connected' ? gpsState(b, now) : null;
+    if (g?.state === 'searching' && (!best || g.view > best.view)) best = { name: b.name, view: g.view };
+  }
+  return best;
+}

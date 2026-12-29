@@ -10,6 +10,7 @@ import { StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { Body, Heading, HudButton, Leader, Panel, SCREEN_MIN_WIDTH, useDense } from '../hudkit';
 import { MONO, useTheme } from '../ui';
 import { useLink } from '../boards/views';
+import { searchingBoard } from '../boards/gpstext';
 import { bestFix, connected } from '../boards/link';
 import type { BoardLive, LinkState } from '../boards/types';
 import { captureCards, useRadios } from '../radios/views';
@@ -252,12 +253,13 @@ function ChannelsTile({ live }: { live: BoardLive[] }) {
 
 function DriveTile({ l, live, g }: { l: LinkState; live: BoardLive[]; g: SubGhzState }) {
   const fix = bestFix();
+  const search = fix ? null : searchingBoard(live, Date.now());
   const running = live.some((b) => b.run) || Object.values(g.sources).some((s) => s.run);
   const low = live.filter((b) => b.batt?.present && (b.batt.pct ?? 100) < 20);
   return (
     <Tile title="GPS & DRIVE" section="drive" page="live" label="Drive">
       <Leader label="Drive" value={running ? 'running' : 'stopped'} />
-      <Leader label="GPS" value={fix ? `fix · ${fix.from}` : 'no fix'} />
+      <Leader label="GPS" value={fix ? `fix · ${fix.from}` : search ? `searching · ${search.view} in view` : 'no fix'} />
       <Leader label="Low battery" value={low.length ? low.map((b) => b.name).join(', ') : 'none'} />
       {l.error ? <Line bad>{l.error}</Line> : null}
     </Tile>

@@ -10,7 +10,7 @@ import { captureRunning, runCapture } from '../local/capture';
 import { useLora } from '../lora/views';
 import { loraLive, runLora } from '../lora/store';
 import { DriveView, useLink } from '../boards/views';
-import { gpsState } from '../boards/gpstext';
+import { gpsState, searchingBoard } from '../boards/gpstext';
 import { useSubGhz } from '../subghz/views';
 import { LiveMap } from './map';
 import { NextTurn } from '../nav/directions';
@@ -266,6 +266,7 @@ export function DriveLive() {
   const finds = g.total - (g.counts.activity ?? 0);
   const fix = bestFix();
   const fixBoard = fix ? live.find((b) => b.name === fix.from) : undefined;
+  const search = fix ? null : searchingBoard(live, Date.now());
   const cap = useCapture();
   const lora = useLora();
   const bl = useBoardLora();
@@ -313,7 +314,7 @@ export function DriveLive() {
       chip('LORA', loraOnAny ? String(loraN) : '—', loraOnAny),
       ...(scopes(live) || cellSt.unique ? [chip('CELLS', cellSt.unique.toLocaleString(), live.some((b) => isScopeBoard(b) && b.run))] : []),
       chip('ADS-B', adsbOn ? String(ad.aircraft.length) : '—', adsbOn),
-      chip('GPS', fix ? `${fix.from}${fixBoard?.gps ? ` · ${fixBoard.gps.sats} sats` : ''}` : 'no fix', !!fix),
+      chip('GPS', fix ? `${fix.from}${fixBoard?.gps ? ` · ${fixBoard.gps.sats} sats` : ''}` : search ? `searching · ${search.view} in view` : 'no fix', !!fix),
     ];
     return <LiveScreen bar={bar} startAll={startAll} stopAll={stopAll} canStart={(live.length > 0 || pcRadios || adsbReady) && !cap.busy} anyRun={anyRun} />;
   }
@@ -334,7 +335,7 @@ export function DriveLive() {
           <Tile label="SUB-GHZ" value={finds.toLocaleString()} sub={[cap.sdr.running ? `RTL-SDR: ${cap.sdr.finds} decodes` : null, flippers.length ? `${scanning.length}/${flippers.length} Flippers` : null, g.counts.tpms ? `${g.counts.tpms} TPMS` : null].filter(Boolean).join(' · ') || (pcRadios ? 'RTL-SDR: stopped' : 'no Flipper')} on={scanning.length > 0 || cap.sdr.running} />
           <Tile label="LORA" value={loraOnAny ? String(loraN) : '—'} sub={[loraBoards(bl).length ? `${loraBoards(bl).length} board${loraBoards(bl).length === 1 ? '' : 's'} · ${bl.recent.length} packets` : null, loraLive(lora) ? `this PC: ${lora.status!.profile?.label ?? ''}` : null].filter(Boolean).join(' · ') || (lora.installed ? 'stopped' : 'no LoRa board')} on={loraOnAny} />
           {scopes(live) || cellSt.unique ? <Tile label="CELLS" value={cellSt.unique.toLocaleString()} sub={`${cellSt.total.toLocaleString()} sightings${Object.keys(cellSt.operators).length ? ` · ${Object.keys(cellSt.operators).length} operators` : ''}`} on={live.some((b) => isScopeBoard(b) && b.run)} /> : null}
-          <Tile label="GPS" value={fix ? coords(fix.lat, fix.lon) : 'no fix'} sub={fix ? `from ${fix.from}${fixBoard?.gps ? ` · ${fixBoard.gps.sats} sats · ${speed(fixBoard.gps.spd)}` : (l.local && fix.from === LOCAL_GPS_NAME ? `${l.local.used != null ? ` · ${l.local.used} sats` : ''}${l.local.speed != null ? ` · ${speed(l.local.speed)}` : ''}` : '')}` : l.local?.status === 'ok' ? `searching${l.local.used != null ? ` · ${l.local.used}/${l.local.seen ?? 0} sats` : ''}` : 'needs this computer\'s GPS or a board with GPS'} on={!!fix} />
+          <Tile label="GPS" value={fix ? coords(fix.lat, fix.lon) : search ? 'searching' : 'no fix'} sub={fix ? `from ${fix.from}${fixBoard?.gps ? ` · ${fixBoard.gps.sats} sats · ${speed(fixBoard.gps.spd)}` : (l.local && fix.from === LOCAL_GPS_NAME ? `${l.local.used != null ? ` · ${l.local.used} sats` : ''}${l.local.speed != null ? ` · ${speed(l.local.speed)}` : ''}` : '')}` : l.local?.status === 'ok' ? `searching${l.local.used != null ? ` · ${l.local.used}/${l.local.seen ?? 0} sats` : ''}` : search ? `${search.name} · ${search.view} satellites in view` : 'needs this computer\'s GPS or a board with GPS'} on={!!fix} />
         </View>
       </Panel>
       <LastRunCard />

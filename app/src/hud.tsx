@@ -75,6 +75,7 @@ import type { LoraState } from './lora/store';
 import { blurFocused, enterZone, focusIn, keyAction, moveInZone, PadAction, pressFocused, scrollUnderPointer, watchGamepads } from './keypad';
 import { getSubGhz } from './subghz/store';
 import { bestFix, connected, getLink, LOCAL_GPS_NAME } from './boards/link';
+import { searchingBoard } from './boards/gpstext';
 import type { LinkState } from './boards/link';
 import { mac } from './privacy';
 
@@ -175,12 +176,12 @@ function statusRows(id: SectionId, f: FlashState, l: LinkState, lr: LoraState, r
         ['LoRa', ls.value === '—' ? ls.state : `${ls.value} nodes`], ['Drive', live.some((b) => b.run) ? 'running' : 'stopped']];
     }
     case 'drive': {
-      const fix = bestFix();
+      const fix = bestFix(), searching = fix ? null : searchingBoard(Object.values(getLink().boards), Date.now());
       const sum = (k: 'wifi' | 'ble') => live.reduce((a, b) => a + (b.stat?.[k] ?? 0), 0);
       const g = getSubGhz();
       return [['Drive', live.some((b) => b.run) || Object.values(g.sources).some((x) => x.run) ? 'running' : 'stopped'],
         ['Wi-Fi seen', live.length ? sum('wifi').toLocaleString() : '—'], ['Bluetooth seen', live.length ? sum('ble').toLocaleString() : '—'],
-        ['Sub-GHz finds', String(g.total - (g.counts.activity ?? 0))], ['LoRa', loraSummary(lr).value === '—' ? loraSummary(lr).state : `${loraSummary(lr).value} nodes`], ['GPS', fix ? `fix from ${fix.from}` : 'no fix']];
+        ['Sub-GHz finds', String(g.total - (g.counts.activity ?? 0))], ['LoRa', loraSummary(lr).value === '—' ? loraSummary(lr).state : `${loraSummary(lr).value} nodes`], ['GPS', fix ? `fix from ${fix.from}` : searching ? `searching · ${searching.view} in view` : 'no fix']];
     }
     case 'profile': {
       const pr = getProfile();
@@ -217,6 +218,8 @@ export function gpsSummary(l: LinkState) {
     source: mine ? here : fix.from, sats,
   };
   if (g && g.status === 'ok') return { ok: false, fix: null, chip: `NO FIX${g.used != null ? ` · ${g.used}/${g.seen ?? 0}` : ''}`, line: 'GPS SEARCHING', source: here, sats: sats ?? '0 in view' };
+  const sb = searchingBoard(Object.values(l.boards), Date.now());
+  if (sb) return { ok: false, fix: null, chip: `SEARCHING · ${sb.view}`, line: 'GPS SEARCHING', source: sb.name, sats: `${sb.view} in view` };
   if (g && g.status === 'nodevice') return { ok: false, fix: null, chip: 'NO RECEIVER', line: 'GPS NO RECEIVER', source: 'no receiver (GPS rail off?)', sats: null };
   return { ok: false, fix: null, chip: 'NO FIX', line: 'GPS NO FIX', source: g && g.status === 'down' ? 'no gpsd on this computer' : '—', sats: null };
 }

@@ -8,12 +8,14 @@ import { bestFix, connected } from '../boards/link';
 import { useLink } from '../boards/views';
 import type { LocalGps } from '../boards/types';
 import { playCue } from '../sound';
+import { searchingBoard } from '../boards/gpstext';
 
 const WARN_AFTER = 3 * 60 * 1000;   // a cold start can take a minute or two outdoors
 const WARN = '#ffb020';
 
-/** What is most likely wrong, from what this computer's gpsd says. */
-function hint(g: LocalGps | undefined): string {
+/** What is most likely wrong: a board that is searching first, else what this computer's gpsd says. */
+function hint(g: LocalGps | undefined, board: { name: string; view: number } | null): string {
+  if (board && g?.status !== 'ok') return `${board.name} is searching: ${board.view} satellites in view. Give its antenna a clear view of the sky.`;
   if (!g || g.status === 'down') return 'No gpsd on this computer and no board has a fix.';
   if (g.status === 'nodevice') return 'gpsd has no receiver: the GPS rail may be off (sudo aiov2_ctl GPS on).';
   if (g.status !== 'ok') return 'Still connecting to gpsd.';
@@ -55,7 +57,7 @@ export function GpsWarning() {
         </View>
         <View style={{ padding: 10, gap: 4 }}>
           <Text style={[s.main, { color: t.fg }]}>{driving ? 'Driving without a position.' : 'Capturing without a position.'} Captures are counted but not mapped.</Text>
-          <Text style={[s.small, { color: t.mute }]}>{hint(l.local)}</Text>
+          <Text style={[s.small, { color: t.mute }]}>{hint(l.local, searchingBoard(live, now))}</Text>
         </View>
       </View>
     </View>
