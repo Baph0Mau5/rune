@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { addFile, toImport, takeChunk, joinBytes, toBase64, parseCluster, mergeClusterMore, clusterStep, parseTimeReply, runsUmbravox } from './pullcore.ts';
+import { addFile, toImport, takeChunk, joinBytes, toBase64, parseCluster, mergeClusterMore, clusterStep, parseTimeReply, runsUmbravox, doneAction } from './pullcore.ts';
 
 const b64 = (s) => Buffer.from(s, 'utf8').toString('base64');
 
@@ -113,4 +113,25 @@ test('runsUmbravox: an UMBRAVOX core by its firmware name, not a Sigil board or 
   assert.equal(runsUmbravox({ info: { fw: 'sigil-sense/1.2' } }), false);
   assert.equal(runsUmbravox({ info: {} }), false);
   assert.equal(runsUmbravox(undefined), false);
+});
+
+test('takeChunk asks once per gap: the chunks already on their way are not asked for again', () => {
+  const late = { o: 15, e: 20, d: b64('later') };
+  assert.equal(takeChunk({ got: 5 }, late).action, 'resume');
+  assert.equal(takeChunk({ got: 5, asked: 5 }, late).action, 'ignore');
+  assert.equal(takeChunk({ got: 0, asked: 0 }, late).action, 'ignore');
+  assert.equal(takeChunk({ got: 10, asked: 5 }, late).action, 'resume');       // a new gap further on
+  assert.equal(takeChunk({ got: 5, asked: 5 }, { o: 5, e: 10, d: b64('world') }).action, 'take');
+});
+
+test('takeChunk and doneAction leave a file that is being saved alone', () => {
+  assert.equal(takeChunk({ got: 5, saving: true }, { o: 5, e: 10, d: b64('world') }).action, 'ignore');
+  assert.equal(doneAction({ got: 5, saving: true }, 5), 'ignore');              // a second vdone saved an empty file
+});
+
+test('doneAction saves a whole file, asks once for a missing end', () => {
+  assert.equal(doneAction({ got: 5 }, 5), 'save');
+  assert.equal(doneAction({ got: 5 }, undefined), 'save');
+  assert.equal(doneAction({ got: 5 }, 9), 'resume');
+  assert.equal(doneAction({ got: 5, asked: 5 }, 9), 'ignore');
 });

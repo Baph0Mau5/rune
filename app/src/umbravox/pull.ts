@@ -5,9 +5,9 @@
 // {"t":"vchunk","o","e","d":base64} lines and ends with {"t":"vdone"}. A gap asks again from where it is.
 // Mirrors subghz/pull.ts (the Flipper's logs); the byte work is in pullcore.ts.
 import { sendTo } from '../boards/link';
-import { addFile, joinBytes, parseTimeReply, takeChunk, toBase64, toImport, VFile } from './pullcore';
+import { addFile, doneAction, joinBytes, parseTimeReply, takeChunk, toBase64, toImport, VFile } from './pullcore';
 
-export type VJob = { name: string; size: number; got: number; retries: number };
+export type VJob = { name: string; size: number; got: number; retries: number; asked?: number; saving?: boolean };
 export type CoreFiles = {
   listing: boolean;
   files: VFile[];
@@ -76,7 +76,7 @@ export function cancelCorePull(address: string) {
 function start(address: string, name: string, from: number, retries = 0) {
   const size = (state[address] ?? blank()).files.find((f) => f.name === name)?.size ?? 0;
   if (from === 0) parts.set(address, []);
-  put(address, { job: { name, size, got: from, retries }, error: undefined });
+  put(address, { job: { name, size, got: from, retries, asked: retries ? from : undefined }, error: undefined });
   sendTo(address, from ? `file get ${name} ${from}` : `file get ${name}`).catch(() => {});
   watch(address);
 }
@@ -156,8 +156,10 @@ export function onUmbravoxFileLine(address: string, j: any): boolean {
       const j0 = state[address]?.job;
       if (!j0 || j.n !== j0.name) return true;
       if (j.err) { fail(address, `${j0.name}: ${j.err}`); return true; }
-      if (typeof j.b === 'number' && j.b > j0.got) { start(address, j0.name, j0.got, j0.retries + 1); return true; }
+      const act = doneAction(j0, j.b);
+      if (act !== 'save') { if (act === 'resume') start(address, j0.name, j0.got, j0.retries + 1); return true; }
       clearTimeout(stall.get(address));
+      put(address, { job: { ...j0, saving: true } });
       const bytes = joinBytes(parts.get(address) ?? []);
       parts.delete(address);
       const d = desk();

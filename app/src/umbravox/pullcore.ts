@@ -49,15 +49,27 @@ export function joinBytes(parts: Uint8Array[]): Uint8Array {
   return out;
 }
 
+/** The part of a job these look at. `asked`: the offset already asked for again (the rest of the old send is still
+ *  arriving; pull.ts's stall timer asks once more if nothing comes). `saving`: every byte is in, the file is being written. */
+type Gap = { got: number; asked?: number; saving?: boolean };
+
+/** What a {"t":"vdone"} of `b` bytes means for the job. */
+export function doneAction(job: Gap, b: unknown): 'save' | 'resume' | 'ignore' {
+  if (job.saving) return 'ignore';
+  if (num(b) > job.got) return job.asked === job.got ? 'ignore' : 'resume';
+  return 'save';
+}
+
 /** One {"t":"vchunk"} against the bytes received so far. take: append `bytes`, now `got`.
- *  resume: a chunk went missing (or arrived damaged), ask again from `got`. ignore: a repeat. */
-export function takeChunk(job: { got: number }, j: { o?: unknown; e?: unknown; d?: unknown }):
+ *  resume: a chunk went missing (or arrived damaged), ask again from `got`. ignore: a repeat, or already asked. */
+export function takeChunk(job: Gap, j: { o?: unknown; e?: unknown; d?: unknown }):
   { action: 'take'; got: number; bytes: Uint8Array } | { action: 'resume' | 'ignore' } {
   const o = num(j.o);
-  if (o < job.got) return { action: 'ignore' };
-  if (o > job.got) return { action: 'resume' };
+  if (job.saving || o < job.got) return { action: 'ignore' };
+  const again = { action: job.asked === job.got ? 'ignore' : 'resume' } as const;
+  if (o > job.got) return again;
   const bytes = fromBase64(String(j.d ?? ''));
-  if (!bytes || (j.e != null && num(j.e) - o !== bytes.length)) return { action: 'resume' };
+  if (!bytes || (j.e != null && num(j.e) - o !== bytes.length)) return again;
   return { action: 'take', got: o + bytes.length, bytes };
 }
 
