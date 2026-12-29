@@ -12,6 +12,7 @@ import { StyleSheet, Text, View } from 'react-native';
 import { Body, Cell, Heading, HudButton, Leader, Panel, Rule, Screen, Tag, useDense } from '../hudkit';
 import { MONO_MED, SANS_BOLD, useTheme } from '../ui';
 import { BoardLive, LinkState, bestFix, connectBoard, disconnectBoard, getLink, sendTo, startDrive, startLink, stopDrive, subscribeLink } from '../boards/link';
+import { gpsText } from '../boards/views';
 import { mac } from '../privacy';
 import { rgba } from '../theme/palette';
 import { getFeed, subscribeFeed, FeedAp } from '../drive/feed';
@@ -144,7 +145,7 @@ function CorePanel({ row }: { row?: Row }) {
               {up5 ? <HudButton label="5 GHz only" disabled={!up} onPress={() => startDrive(b.address, 'CMD:wardrive5g:')} /> : null}
             </>}
       </View>
-      {!fix ? <Body bad small>No GPS fix: rows arrive but are not logged until this computer or a Sigil board has a fix.</Body> : null}
+      {!fix ? <Body bad small>No GPS fix: rows arrive but are not logged until this computer or a connected board has a fix.</Body> : null}
       <Rule />
       <Leader label="Bridge" value={ghost ? 'WarDriveGo (GhostLink)' : 'Biscuit'} />
       <Leader label="Position from" value={fix ? fix.from : 'no fix yet'} />
@@ -228,12 +229,13 @@ function SigilCore({ b }: { b: BoardLive }) {
         <HudButton label="Let nodes join" disabled={!up || !core} onPress={() => sendTo(b.address, 'cluster accept')} />
       </View>
       {!core && up ? <Body mute small>This core is not set to lead a cluster, so there is no node enrollment to open.</Body> : null}
-      {!fix ? <Body bad small>No GPS fix: rows arrive but are not logged until this computer or a Sigil board has a fix.</Body> : null}
+      {!fix ? <Body bad small>No GPS fix: rows arrive but are not logged until this computer or a connected board has a fix.</Body> : null}
       <Rule />
       <Leader label="Link" value={b.address.startsWith('usb:') ? 'USB' : 'Rune link (Bluetooth)'} />
       <Leader label="Firmware" value={String(b.info?.fw ?? '—')} />
       {b.info?.board ? <Leader label="Board" value={String(b.info.board)} /> : null}
       <Leader label="Screen / SD" value={`${b.info?.screen ? 'screen' : 'no screen'} · ${b.info?.sd ? 'SD' : 'no SD'}`} />
+      <Leader label="GPS" value={gpsText(b)} />
       <Leader label="Position from" value={fix ? fix.from : 'no fix yet'} />
       <Rule />
       <Text style={[st.label, { color: t.mute }]}>{`NODES (${nodes.length})`}</Text>

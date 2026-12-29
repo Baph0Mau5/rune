@@ -10,6 +10,7 @@ import { captureRunning, runCapture } from '../local/capture';
 import { useLora } from '../lora/views';
 import { loraLive, runLora } from '../lora/store';
 import { DriveView, useLink } from '../boards/views';
+import { gpsState } from '../boards/gpstext';
 import { useSubGhz } from '../subghz/views';
 import { LiveMap } from './map';
 import { NextTurn } from '../nav/directions';
@@ -82,7 +83,8 @@ function LiveList<T>({ items, keyOf, row, empty }: { items: T[]; keyOf: (x: T) =
 function DeviceCard({ b }: { b: BoardLive }) {
   const t = useTheme();
   const kind = b.kind === 'flipper' ? 'Flipper' : b.kind === 'biscuit' ? 'Biscuit' : b.kind === 'usb' ? 'USB' : b.kind === 'dragon' ? 'Dragon' : 'Sigil';
-  const gps = b.gps && b.gpsAt && Date.now() - b.gpsAt < 10000 ? (b.gps.fix > 0 ? `GPS ${b.gps.sats} sats` : 'GPS searching') : null;
+  const g = gpsState(b, Date.now());
+  const gps = g.state === 'fix' ? `GPS ${g.sats} sats` : g.state === 'searching' ? `GPS searching · ${g.view} in view` : null;
   const counts = b.kind === 'biscuit' ? b.bcount : b.stat;
   // sigil-scope (LTE cells): its cells, region and crystal instead of Wi-Fi/BT counts it doesn't have.
   const sc = String(b.info?.fw ?? '').startsWith('sigil-scope/') ? scopeStat(b) : undefined;
@@ -96,7 +98,7 @@ function DeviceCard({ b }: { b: BoardLive }) {
       <Text style={[v.line, { color: t.fg }]} numberOfLines={1}>Cells {(sc?.cells ?? 0).toLocaleString()} · {sc?.carriers ?? 0} carriers</Text>
       <Text style={[v.line, { color: t.mute }]} numberOfLines={1}>{b.region ? (b.region.all ? 'all bands' : `${b.region.region} · b${b.region.bands.join(',')}`) : 'region ?'}</Text>
       <Text style={[v.line, { color: sc?.xtal === 'measured' ? t.acc : t.mute }]} numberOfLines={1}>crystal {sc?.xtal ?? '?'}{sc?.log ? ` · log ${sc.log}` : ''}</Text>
-      {gps ? <Text style={[v.line, { color: b.gps!.fix > 0 ? t.acc : t.mute }]} numberOfLines={1}>{gps}</Text> : null}
+      {gps ? <Text style={[v.line, { color: g.state === 'fix' ? t.acc : t.mute }]} numberOfLines={1}>{gps}</Text> : null}
     </View>
   );
   return (
@@ -108,7 +110,7 @@ function DeviceCard({ b }: { b: BoardLive }) {
       <Text style={[v.line, { color: t.mute }]} numberOfLines={1}>{kind} · {b.run ? 'running' : 'stopped'}{b.batt?.present && b.batt.pct != null ? ` · ${b.batt.pct}%` : ''}</Text>
       {counts ? <Text style={[v.line, { color: t.fg }]} numberOfLines={1}>Wi-Fi {counts.wifi.toLocaleString()} · BT {counts.ble.toLocaleString()}</Text> : null}
       {b.rate ? <Text style={[v.line, { color: t.mute }]} numberOfLines={1}>Wi-Fi {Math.round(b.rate.wifi).toLocaleString()}/min · BT {Math.round(b.rate.ble).toLocaleString()}/min</Text> : null}
-      {gps ? <Text style={[v.line, { color: b.gps!.fix > 0 ? t.acc : t.mute }]} numberOfLines={1}>{gps}</Text> : null}
+      {gps ? <Text style={[v.line, { color: g.state === 'fix' ? t.acc : t.mute }]} numberOfLines={1}>{gps}</Text> : null}
     </View>
   );
 }

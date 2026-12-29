@@ -1,0 +1,20 @@
+// What a board's GPS line says (app/src/boards/gpstext.ts).
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { gpsState } from '../app/src/boards/gpstext.ts';
+
+const NOW = 1_000_000;
+const fix = { fix: 3, sats: 7, lat: 51.5, lon: -0.12, alt: 20, spd: 0 };
+
+test('a fresh fix', () => assert.deepEqual(gpsState({ gps: fix, gpsAt: NOW - 4000 }, NOW), { state: 'fix', sats: 7 }));
+test('a fix nobody has repeated for 15 s is not a position any more', () =>
+  assert.equal(gpsState({ gps: fix, gpsAt: NOW - 15001 }, NOW).state, 'none'));
+test('searching, with the satellites it sees', () =>
+  assert.deepEqual(gpsState({ gps: { ...fix, fix: 0 }, gpsAt: NOW, gpsstat: { ev: 'status', data: true, view: 9 } }, NOW), { state: 'searching', view: 9 }));
+test('a receiver that answered beats an info line from before it woke up', () =>
+  assert.equal(gpsState({ info: { gps: false }, gpsstat: { ev: 'status', data: true, view: 0 } }, NOW).state, 'searching'));
+test('no receiver on the board', () =>
+  assert.equal(gpsState({ info: { gps: false }, gpsstat: { ev: 'status', data: false, view: 0 } }, NOW).state, 'absent'));
+test('a receiver that went quiet', () =>
+  assert.equal(gpsState({ info: { gps: true }, gpsstat: { ev: 'status', data: false, view: 0 } }, NOW).state, 'silent'));
+test('nothing said yet', () => assert.equal(gpsState({}, NOW).state, 'none'));

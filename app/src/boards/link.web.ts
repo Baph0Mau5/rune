@@ -1,5 +1,6 @@
 // Live link to Sigil boards over Bluetooth (desktop: window.runeBle from desktop/ble.js).
 // Keeps one record per board, built from the status lines the board sends.
+import { gpsState } from './gpstext';
 import type { BoardLive, ClusterNode, FoundBoard, LinkState, LinkStatus, LocalGps } from './types';
 import { parseDone, parseHeader, parseNodeBat, parseNodeConfig, parseNodeEvent, parseNodeInfo, parseNodeList, parseRecord, SnapshotHeader, SnapshotRecord } from '../biscuit/snapshot';
 import { Fix, beginDrive, endDrive, getDrive, logRow, wigleAuth } from './drivelog';
@@ -118,7 +119,7 @@ setInterval(() => {
 setInterval(() => {
   const b = bridge();
   if (!b) return;
-  for (const x of Object.values(state.boards)) if (x.status === 'connected' && !(x.gps && x.gps.fix > 0)) b.send(x.address, 'gps').catch(() => {});
+  for (const x of Object.values(state.boards)) if (x.status === 'connected' && gpsState(x, Date.now()).state !== 'fix') b.send(x.address, 'gps').catch(() => {});
 }, 20000);
 // Cores: ask for their node list every 15 s (a Sigil core's "cluster" carries it; a Biscuit answers
 // getnodesnapshot with its node role and roster, and its relayed rows name their node anyway).

@@ -13,6 +13,7 @@ import {
 } from './link';
 import { BoardThumb } from '../profile/art';
 import { SdPullLine } from './sdviews';
+import { gpsState } from './gpstext';
 import { artBoard, capacityText, deviceName, prettyBoard } from './names';
 import { speed, useUnits } from '../units';
 import { coords, mac, macTail } from '../privacy';
@@ -43,11 +44,10 @@ const n0 = (v?: number) => (v == null ? '—' : Math.round(v).toLocaleString());
 
 export function gpsText(b: BoardLive): string {
   if (b.kind === 'biscuit') { const f = bestFix(); return f ? `from ${f.from}` : 'needs a Sigil board with a fix'; }
-  if (b.gps && b.gps.fix > 0) return `${coords(b.gps.lat, b.gps.lon)} · ${b.gps.sats} sats`;
-  if (b.info && !b.info.gps) return 'no GPS on board';
-  if (b.gpsstat?.data === false) return 'GPS not answering';
-  if (b.gpsstat?.view != null) return `searching · ${b.gpsstat.view} satellites in view`;
-  return 'no fix yet';
+  const g = gpsState(b, Date.now());
+  if (g.state === 'fix') return `${coords(b.gps!.lat, b.gps!.lon)} · ${g.sats} sats`;
+  if (g.state === 'searching') return `searching · ${g.view} satellites in view`;
+  return g.state === 'absent' ? 'no GPS on board' : g.state === 'silent' ? 'GPS not answering' : 'no fix yet';
 }
 
 // ---------- passkey ----------
