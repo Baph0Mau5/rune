@@ -13,6 +13,9 @@
 // ({ files: { "<name, lower case>": { wigle|wdg|wardrift|<endpoint id>: { uploaded: ISO time } } } }),
 // so a merge after an upload knows those rows reached the service. Marker files beside a log
 // (sigil_N.csv.wigle, .wdg, .wardrift: the boards' own receipts) count too.
+// An UMBRAVOX import can grow after it was sent (the handheld was still writing it, or more of its scans
+// without GPS got a place): a copy of what each service got is kept in umbravox/<core>/uploaded/<service>/,
+// and the rows that are not in it are sent on their own.
 //
 // Formats and answers follow sigil-sense (main/upload.c, upload_fmt.c), which uploads the same files:
 //   WiGLE:    POST https://api.wigle.net/api/v2/file/upload  multipart "file", HTTP Basic (API name : token)
@@ -74,16 +77,16 @@ function logs() {
   const out = [];
   // live: Rune's own drive logs grow while a run goes, so a recent one counts as still being written.
   // Board SD upload copies are written whole at once: they can go up in the same send as the drive.
-  const add = (dir, source, live = false, kind = 'wifi') => {
+  const add = (dir, source, live = false, kind = 'wifi', sentRoot = null) => {
     for (const f of csvFiles(dir)) {
       let st; try { st = fs.statSync(f); } catch { continue; }
       if (!isWigle(f)) continue;
-      out.push({ file: f, name: path.basename(f), dir, source, kind, size: st.size, mtime: st.mtimeMs, rows: rowCount(f, st), writing: live && Date.now() - st.mtimeMs < STILL_WRITING_MS });
+      out.push({ file: f, name: path.basename(f), dir, source, kind, sentRoot, size: st.size, mtime: st.mtimeMs, rows: rowCount(f, st), writing: live && Date.now() - st.mtimeMs < STILL_WRITING_MS });
     }
   };
   add(path.join(documents, 'Rune', 'drives'), 'Rune drive', true);
   add(path.join(documents, 'Rune', 'cells', 'upload'), 'Rune cell towers', true, 'cells');
-  for (const d of umbravoxDirs()) add(d, 'UMBRAVOX import');
+  for (const d of umbravoxDirs()) add(d, 'UMBRAVOX import', false, 'wifi', path.join(path.dirname(d), 'uploaded'));
   const md = masterDir();
   if (md) add(path.join(md, 'pending-upload'), 'Master log, waiting');
   for (const d of boardUploadDirs()) add(d, `${path.basename(path.dirname(d))} SD log`);
@@ -102,8 +105,30 @@ function boardUploadDirs() {
 function readDb(dir) { try { const j = JSON.parse(fs.readFileSync(path.join(dir, 'uploads.json'), 'utf8')); return j && typeof j === 'object' ? j : {}; } catch { return {}; } }
 function hasReceipt(log, svc, db) {
   const e = db.files?.[log.name.toLowerCase()]?.[svc];
-  if (e && e.uploaded) return true;
+  if (e && e.uploaded) return !(log.sentRoot && Number.isFinite(e.size) && e.size !== log.size && newRows(log, svc));
   return fs.existsSync(`${log.file}.${svc}`);
+}
+const sentCopy = (log, svc) => path.join(log.sentRoot, String(svc).replace(/[^A-Za-z0-9_-]/g, '_'), log.name);
+/** The rows of an imported log that `svc` has not had, under the log's own header; null when there are none. */
+function newRows(log, svc) {
+  let had; try { had = fs.readFileSync(sentCopy(log, svc), 'utf8'); } catch { return null; }
+  const rows = (t) => t.split(/\r?\n/).slice(2).filter((l) => l.trim());
+  const count = new Map();
+  for (const l of rows(had)) count.set(l, (count.get(l) || 0) + 1);
+  const text = fs.readFileSync(log.file, 'utf8');
+  const more = rows(text).filter((l) => { const n = count.get(l) || 0; if (n) count.set(l, n - 1); return !n; });
+  return more.length ? `${text.split(/\r?\n/).slice(0, 2).concat(more).join('\n')}\n` : null;
+}
+/** Keep what a service now has of an imported log; the size goes in its receipt. */
+function keepSent(log, svc, data) {
+  if (!log.sentRoot || !data) return {};
+  try {
+    const f = sentCopy(log, svc);
+    fs.mkdirSync(path.dirname(f), { recursive: true });
+    fs.writeFileSync(f + '.tmp', data);
+    fs.renameSync(f + '.tmp', f);
+    return { size: data.length };
+  } catch { return {}; }   // no copy: the receipt counts for the whole file, as for any other log
 }
 function addReceipt(log, svc, extra) {
   const db = readDb(log.dir);   // read again: sdmerge or another upload may have written it since
@@ -148,7 +173,10 @@ const reason = (j, text) => (j && (j.message || j.error) ? String(j.message || j
 
 // One file to one service: { result: 'ok' | 'dup' | 'auth' | 'wait' | 'big' | 'fail', text, wait }.
 async function sendOne(svc, log) {
-  const data = fs.readFileSync(log.file);
+  const whole = fs.readFileSync(log.file);
+  const more = log.sentRoot && readDb(log.dir).files?.[log.name.toLowerCase()]?.[svc.id]?.uploaded ? newRows(log, svc.id) : null;
+  const data = more ? Buffer.from(more) : whole;
+  log.sent = whole;                    // kept once the service has taken it (keepSent)
   let r;
   if (svc.id === 'wardrift') {
     if (data.length > WARDRIFT_MAX) return { result: 'big', text: 'over 10 MiB: WarDrift refuses it' };
@@ -228,7 +256,7 @@ async function run(only, withAdsb = true, skip = null) {
         let r;
         try { r = await sendOne(s, l); } catch (e) { r = { result: 'fail', text: e.message }; }
         const k = `${s.id}|${l.file}`;
-        if (r.result === 'ok' || r.result === 'dup') { addReceipt(l, s.id, r.result === 'dup' ? { duplicate: true } : {}); delete last[k]; if (r.result === 'ok') sent++; else dup++; }
+        if (r.result === 'ok' || r.result === 'dup') { addReceipt(l, s.id, { ...(r.result === 'dup' ? { duplicate: true } : {}), ...keepSent(l, s.id, l.sent) }); delete last[k]; if (r.result === 'ok') sent++; else dup++; }
         else last[k] = { at: Date.now(), ok: false, text: r.text, fails: (last[k]?.fails || 0) + 1 };
         if (r.result === 'auth') { stop = `${r.text}: check it in Settings > API Keys.`; break; }
         if (r.result === 'wait') { stop = `${r.text}: try again in ${r.wait} s.`; break; }
