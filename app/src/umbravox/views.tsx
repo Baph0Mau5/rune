@@ -21,6 +21,7 @@ import { Seal } from '../rites/seal';
 import { heatTick } from '../rites/heat';
 import { coreNodes } from '../rites/power';
 import { DEV_TAB, devBoard, startDevFeed } from '../rites/devdata';
+import { CoreFiles, cancelCorePull, getCoreFiles, listCoreFiles, subscribeCoreFiles } from './pull';
 
 function useLinkState(): LinkState {
   const [s, setS] = useState<LinkState>(getLink());
@@ -162,6 +163,50 @@ function CorePanel({ row }: { row?: Row }) {
 }
 
 // An UMBRAVOX on the Sigil protocol: counts from its stat lines, start and stop as for any Sigil board.
+function useCoreFiles(address: string): CoreFiles | undefined {
+  const [s, setS] = useState(getCoreFiles()[address]);
+  useEffect(() => subscribeCoreFiles((all) => setS(all[address])), [address]);
+  return s;
+}
+
+const kb = (n: number) => (n < 1024 ? `${n} B` : n < 1048576 ? `${(n / 1024).toFixed(1)} kB` : `${(n / 1048576).toFixed(1)} MB`);
+
+// "nofix/WD-0012.csv" -> " · 5 placed · 2 unplaced" once Rune has tried to put its scans on a track.
+function placedNote(name: string, placed?: Record<string, { placed: number; unplaced: number }>) {
+  const m = /^nofix\/WD-(.+)\.csv$/.exec(name);
+  const c = m && placed ? placed[m[1]] : undefined;
+  return c ? ` · ${c.placed} placed · ${c.unplaced} unplaced` : '';
+}
+
+// The handheld's logs (SD card) pulled over Bluetooth into Documents/Rune/umbravox/<id>/; sessions then go to Uploads.
+function CoreFilesPanel({ b, up }: { b: BoardLive; up: boolean }) {
+  const t = useTheme();
+  const f = useCoreFiles(b.address);
+  const id = String(b.info?.id ?? b.name.replace(/^UMBRAVOX-/, ''));
+  const busy = !!(f?.listing || f?.job);
+  const left = (f?.queue.length ?? 0) + (f?.job ? 1 : 0);
+  const fresh = (f?.files ?? []).filter((x) => x.pulled == null || x.pulled < x.size).length;
+  return (
+    <View style={{ gap: 6 }}>
+      <Text style={[st.label, { color: t.mute }]}>{`FILES${f?.files.length ? ` (${f.files.length})` : ''}`}</Text>
+      {f?.unsupported ? <Body mute small>This firmware cannot send its logs yet. Update UMBRAVOX, or copy them off the SD card.</Body> : (
+        <View style={st.row}>
+          <HudButton label={busy ? 'Importing…' : 'Import new logs'} primary disabled={!up || busy} onPress={() => listCoreFiles(b.address, id, true)} />
+          <HudButton label="List" disabled={!up || busy} onPress={() => listCoreFiles(b.address, id)} />
+          {f?.job ? <HudButton label="Stop" danger onPress={() => cancelCorePull(b.address)} /> : null}
+        </View>
+      )}
+      {f?.job ? <Leader label={f.job.name.replace(/^[a-z]+\//, '')} value={`${kb(f.job.got)} of ${kb(f.job.size)}${left > 1 ? ` · ${left - 1} more after` : ''}`} /> : null}
+      {f && !f.job && f.listedAt ? <Body mute small>{`${f.saved ? `${f.saved} imported this time. ` : ''}${fresh ? `${fresh} new or grown on the card.` : 'Everything on the card is in Rune.'}`}</Body> : null}
+      {(f?.files ?? []).slice(0, 8).map((x) => (
+        <Leader key={x.name} label={x.name.replace(/^[a-z]+\//, '')} value={`${kb(x.size)} · ${x.pulled == null ? 'not imported' : x.pulled < x.size ? 'grown since import' : 'imported'}${placedNote(x.name, f?.placed)}`} />
+      ))}
+      {f?.error ? <Body bad small>{f.error}</Body> : null}
+      {f?.lastSaved ? <Body mute small>{`Saved in ${f.lastSaved.replace(/\/[^/]+\/[^/]+$/, '')}. Session logs show on SIGINT > Uploads.`}</Body> : null}
+    </View>
+  );
+}
+
 function SigilCore({ b }: { b: BoardLive }) {
   const t = useTheme();
   const [now, setNow] = useState(Date.now());
@@ -170,6 +215,10 @@ function SigilCore({ b }: { b: BoardLive }) {
   const fix = bestFix();
   const nodes = Object.values(b.cnodes ?? {}).sort((x, y) => y.lastAt - x.lastAt);
   const core = b.cluster?.role === 'core';
+  const coords = Object.values(b.ccoords ?? {}).sort((x, y) => x.id.localeCompare(y.id));
+  const direct = nodes.filter((x) => !x.via);
+  // A node whose coordinator is not in the list (it fell out of the line, or went quiet first).
+  const orphans = nodes.filter((x) => x.via && !b.ccoords?.[x.via]);
   return (
     <Panel style={{ gap: 10 }}>
       <Heading>{`CORE · ${b.name.toUpperCase()}`}</Heading>
@@ -188,9 +237,23 @@ function SigilCore({ b }: { b: BoardLive }) {
       <Leader label="Position from" value={fix ? fix.from : 'no fix yet'} />
       <Rule />
       <Text style={[st.label, { color: t.mute }]}>{`NODES (${nodes.length})`}</Text>
-      {nodes.length === 0 ? <Body mute small>{core ? 'No nodes linked yet. Press Let nodes join, then power a node.' : 'No nodes.'}</Body> : nodes.map((x) => (
+      {nodes.length === 0 && !coords.length ? <Body mute small>{core ? 'No nodes linked yet. Press Let nodes join, then power a node.' : 'No nodes.'}</Body> : null}
+      {direct.map((x) => (
         <Leader key={x.id} label={`UMBRAVOX-${x.id}`} value={`${n0(x.rx)} records · heard ${ago(Math.max(0, Math.round((now - x.lastAt) / 1000)))}`} />
       ))}
+      {coords.map((c) => (
+        <View key={c.id} style={{ gap: 4 }}>
+          <Leader label={`COORDINATOR ${c.id}`} value={`${c.nodes} node${c.nodes === 1 ? '' : 's'} · ${n0(c.rx)} records · heard ${ago(Math.max(0, Math.round((now - c.lastAt) / 1000)))}`} />
+          {nodes.filter((x) => x.via === c.id).map((x) => (
+            <Leader key={x.id} label={`   └ UMBRAVOX-${x.id}`} value={`${n0(x.rx)} records · heard ${ago(Math.max(0, Math.round((now - x.lastAt) / 1000)))}`} />
+          ))}
+        </View>
+      ))}
+      {orphans.map((x) => (
+        <Leader key={x.id} label={`UMBRAVOX-${x.id} (via ${x.via})`} value={`${n0(x.rx)} records · heard ${ago(Math.max(0, Math.round((now - x.lastAt) / 1000)))}`} />
+      ))}
+      <Rule />
+      <CoreFilesPanel b={b} up={up} />
       <Rule />
       <Text style={[st.label, { color: t.mute }]}>LOG</Text>
       {(b.log ?? []).slice(-8).map((l, i) => <Text key={i} style={[st.log, { color: t.mute }]} numberOfLines={1}>{l}</Text>)}
@@ -226,7 +289,7 @@ function CoreRite({ b }: { b: BoardLive }) {
   const five = mine.filter((a) => bandOf(a.ch) === '5').length;
   const contacts = mine.map((a) => ({ key: a.bssid, a: bssidAngle(a.bssid, SEED), r: rssiRadius(a.rssi, 1), color: bandOf(a.ch) === '5' ? t.acc : t.violet2, age: (now - a.last) / 1000 }));
   // Node sigils in a stable order (by id), so a node keeps its slot; live means heard within 75 s.
-  const cn = coreNodes(b.cnodes, now);
+  const cn = coreNodes(b.cnodes, now, b.ccoords);
   // Heat from each node's report count: the more it reports, the hotter its sigil (full at 20 reports a minute).
   const heat = useRef({ heats: {} as Record<string, number>, marks: {} as Record<string, number>, at: Date.now() });
   const tNow = Date.now();

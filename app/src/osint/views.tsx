@@ -12,6 +12,7 @@ import { getOsint, KIND_COLOR, KIND_LABEL, KINDS, Kind, Layers, loadOsint, osint
 import { coords, deviceName, mac } from '../privacy';
 import { logDir } from '../logroot';
 import { MergePanel } from './merge';
+import { sourceGroup } from './groups';
 
 export function useOsint(): OsintState {
   const [s, setS] = useState(getOsint());
@@ -173,14 +174,14 @@ export function OsintSourcesView() {
   useEffect(() => { if (!d && !s.loading) loadOsint(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const groups = useMemo(() => {
     const g: Record<string, { files: number; rows: number }> = {};
-    for (const x of d?.sources ?? []) { const k = x.label.split(' ')[0] === 'master' ? 'Master log' : x.label.startsWith('Rune drive') ? 'Rune drive logs' : x.label.startsWith('Sub-GHz') ? 'Sub-GHz logs' : x.label.startsWith('track') ? 'Tracks (routes)' : x.label.startsWith('ADS-B') ? 'ADS-B log' : 'LoRa nodes'; g[k] = { files: (g[k]?.files ?? 0) + 1, rows: (g[k]?.rows ?? 0) + x.rows }; }
+    for (const x of d?.sources ?? []) { const k = sourceGroup(x.label); g[k] = { files: (g[k]?.files ?? 0) + 1, rows: (g[k]?.rows ?? 0) + x.rows }; }
     return g;
   }, [d]);
   return (
     <Screen>
       <Panel>
         <Heading>SOURCES</Heading>
-        <Body small>The map is built from the master log of past wardrives (and its rows still waiting to upload), Rune's own drive logs that are not merged yet, the Sub-GHz logs (Rune's and the ones pulled off Flippers), saved tracks, and LoRa nodes this computer's radio heard. Aircraft come from the ADS-B log (adsb.csv beside the master log) that War Rig &gt; ADS-B writes. Routes are the saved tracks plus the path the logged rows trace in time order.</Body>
+        <Body small>The map is built from the master log of past wardrives (and its rows still waiting to upload), Rune's own drive logs that are not merged yet, the Sub-GHz logs (Rune's and the ones pulled off Flippers), saved tracks, the logs and tracks pulled off UMBRAVOX handhelds (Import new logs on its page), and LoRa nodes this computer's radio heard. Aircraft come from the ADS-B log (adsb.csv beside the master log) that War Rig &gt; ADS-B writes. Routes are the saved tracks plus the path the logged rows trace in time order.</Body>
         <Leader label="Master log" value={d?.master ?? (s.loading ? 'reading…' : 'not found')} />
         <Leader label="Read" value={d ? when(d.loadedAt) : '—'} />
         {Object.entries(groups).map(([k, x]) => <Leader key={k} label={k} value={`${n(x.rows)} rows · ${x.files} file${x.files === 1 ? '' : 's'}`} />)}

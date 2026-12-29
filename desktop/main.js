@@ -398,6 +398,23 @@ async function createWindow() {
     } catch (err) { if (err.code !== 'ENOENT') throw err; }
     return out;
   });
+  // Logs pulled off an UMBRAVOX handheld (app/src/umbravox/pull.ts): ~/Documents/Rune/umbravox/<core>/.
+  const vfiles = require('./vfiles');
+  const umbravoxDir = () => path.join(docs(), 'Rune', 'umbravox');
+  ipcMain.handle('umbravox-save', async (e, core, name, b64) => {
+    if (!ownFrame(e)) throw new Error('not allowed');
+    return vfiles.save(umbravoxDir(), String(core), String(name), String(b64));
+  });
+  ipcMain.handle('umbravox-pulled', async (e, core) => {
+    if (!ownFrame(e)) throw new Error('not allowed');
+    return vfiles.pulled(umbravoxDir(), String(core));
+  });
+  // Handheld scans heard without GPS, placed on Rune's tracks (desktop/nofix.js): placed CSV in sessions/, the rest in unplaced/.
+  ipcMain.handle('umbravox-place', async (e, core, hint) => {
+    if (!ownFrame(e)) throw new Error('not allowed');
+    const h = hint && typeof hint === 'object' ? { boot: Number(hint.boot), ms: Number(hint.ms), utc: Number(hint.utc) } : undefined;
+    return require('./nofix').placeAll(umbravoxDir(), String(core), trackDir(), h);
+  });
   // LoRa nodes heard by boards (app/src/lora/boards.ts): ~/Documents/Rune/lora/lora_<date>.csv.
   const loraDir = () => path.join(docs(), 'Rune', 'lora');
   ipcMain.handle('lora-append', async (e, name, text) => {

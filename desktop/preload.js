@@ -60,6 +60,9 @@ contextBridge.exposeInMainWorld('runeDesktop', {
   mergeRun(dirs) { return ipcRenderer.invoke('merge-run', Array.isArray(dirs) ? dirs.map(String) : []); },
   mergeApply(staging) { return ipcRenderer.invoke('merge-apply', String(staging)); },
   mergeDiscard(staging) { return ipcRenderer.invoke('merge-discard', String(staging)); },
+  umbravoxSave(core, name, b64) { return ipcRenderer.invoke('umbravox-save', String(core), String(name), String(b64)); },
+  umbravoxPulled(core) { return ipcRenderer.invoke('umbravox-pulled', String(core)); },
+  umbravoxPlace(core, hint) { return ipcRenderer.invoke('umbravox-place', String(core), hint ?? null); },
   // SIGINT: every past wardrive log as columns (desktop/osint.js).
   osintLoad() { return ipcRenderer.invoke('osint-load'); },
   // Streets: street tiles (Overpass / Geofabrik regions), coverage and route planning (desktop/streets.js).

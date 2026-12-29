@@ -11,6 +11,7 @@ const runelink = require('./runelink');
 const path = require('path');
 const { nodeLog } = require('./nodelog');
 const gl = require('./ghostlink');
+const lf = require('./linkfail');
 const dbus = require('dbus-next');
 const { Interface } = dbus.interface;
 const { Variant, DBusError } = dbus;
@@ -233,14 +234,24 @@ const NOAPP = 'The Flipper is in range, but its Sigil app is not running, so Run
 // BlueZ errors that mean nothing answered (board switched off or out of range).
 const AWAY = /InProgress|In Progress|abort-by-local|page-timeout|Page Timeout|connection-timeout|Board not found|NotAvailable|Host is down|Software caused connection abort|Timed out waiting for the board's services/i;
 
+// Drop a link BlueZ may hold stuck (Connected with no services) so the next try connects afresh.
+// Bounded: BlueZ can sit on a Disconnect for a link the controller no longer has.
+async function dropStuck(address) {
+  const done = (async () => { await (await bus.getProxyObject('org.bluez', devPath(address))).getInterface('org.bluez.Device1').Disconnect(); })().catch(() => {});
+  await Promise.race([done, sleep(3000)]);
+}
+
 async function loop(address, l) {
   let tries = 0;
+  l.fail = lf.fresh();
   while (l.want) {
+    const t0 = Date.now();
     try {
       await pauseScan();
       try { await linkUp(address, l); } finally { await resumeScan(); }
       tick();
       if (!l.noApp) tries = 0;
+      l.fail = lf.noteSuccess();
       await waitFor(async () => !l.want || l.state !== 'connected', 1e12, 'disconnect');
       clearInterval(l.poll); l.poll = null;
       if (l.want && l.noApp && !l.heard) { setState(address, 'waiting'); await sleep(NOAPP_MS); continue; }
@@ -248,11 +259,15 @@ async function loop(address, l) {
       const msg = e.text || e.message || String(e);
       if (!l.want) break;
       clearInterval(l.poll); l.poll = null;
+      if (lf.dropStuckLink(msg)) await dropStuck(address);
+      const seen = lf.noteFailure(l.fail, { ms: Date.now() - t0, msg, paired: !!l.paired });
+      l.fail = seen.track;
       const auth = l.kind !== 'biscuit' && /Authentication|Rejected|Canceled|AuthenticationFailed/i.test(e.type || msg);
       // Nothing answered: the board is off or out of range. Not an error; keep trying quietly.
       if (!auth && AWAY.test(msg)) {
         tries++;
-        setState(address, 'waiting');
+        // A board that answers and drops the link at once has forgotten its pairing: say so, it will not fix itself.
+        setState(address, 'waiting', seen.lostBond ? { error: lf.LOST_BOND } : {});
         // Off or away: try again soon at first, then less and less often (up to every 5 minutes).
         await sleep(tries < 3 ? 5000 : Math.min(5 * 60 * 1000, 20000 * 2 ** (tries - 3)));
         continue;

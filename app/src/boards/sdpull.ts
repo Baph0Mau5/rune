@@ -11,6 +11,7 @@
 // its own copy. Files a check could not reach (board out of range, link dropped) wait and are pulled
 // the next time the board connects.
 import { getLink, sendTo, subscribeLink } from './link';
+import { runsUmbravox } from '../umbravox/pullcore';
 import type { BoardLive } from './types';
 
 export type SdJob = { file: number; got: number; size: number; retries: number; from: number };   // from: where this window began
@@ -125,9 +126,9 @@ function boardName(address: string, b?: BoardLive): string {
   return id ? `Sigil-${String(id).replace(/[^A-Za-z0-9]/g, '')}` : `board-${address.replace(/:/g, '')}`;
 }
 
-/** A Sigil board with a card, linked now. */
+/** A Sigil board with a card, linked now. Not an UMBRAVOX: it has no `logs`, and umbravox/pull.ts copies its files. */
 function ready(b?: BoardLive): boolean {
-  return !!b && b.status === 'connected' && (b.kind ?? 'sigil') === 'sigil' && !!b.info && b.info.sd !== false;
+  return !!b && b.status === 'connected' && (b.kind ?? 'sigil') === 'sigil' && !!b.info && b.info.sd !== false && !runsUmbravox(b);
 }
 
 // ---- runs.ts feeds these ----
@@ -138,7 +139,7 @@ export function sdRunStarted() { seen.clear(); collecting = true; }
 
 /** Called on every link update while a run goes. */
 export function sdRunNote(b: BoardLive) {
-  if (!collecting || (b.kind ?? 'sigil') !== 'sigil') return;
+  if (!collecting || (b.kind ?? 'sigil') !== 'sigil' || runsUmbravox(b)) return;
   const f = b.sd?.file;
   if (typeof f !== 'number' || f < 1) return;
   let s = seen.get(b.address);
@@ -177,7 +178,7 @@ const modelOf = (s?: string) => String(s ?? '').replace(/\s*\(.*\)\s*$/, '').tri
 /** Boards a card with this model could have come from: board folders Rune keeps and connected boards. All of them when none match. */
 export async function boardsForCard(model: string): Promise<string[]> {
   const known: Record<string, string> = { ...((await files()?.boardLogBoards?.().catch(() => ({}))) ?? {}) };
-  for (const [a, b] of Object.entries(getLink().boards)) if ((b.kind ?? 'sigil') === 'sigil' && b.info?.id) known[boardName(a, b)] = b.info?.board ?? known[boardName(a, b)] ?? '';
+  for (const [a, b] of Object.entries(getLink().boards)) if ((b.kind ?? 'sigil') === 'sigil' && !runsUmbravox(b) && b.info?.id) known[boardName(a, b)] = b.info?.board ?? known[boardName(a, b)] ?? '';
   const names = Object.keys(known).filter((n) => /^Sigil-/.test(n)).sort();
   const m = modelOf(model);
   const same = m ? names.filter((n) => modelOf(known[n]) === m) : [];

@@ -8,6 +8,8 @@ import { addSubGhzFind, dropSubGhzSource, setSubGhzStatus } from '../subghz/stor
 import { dropFlipperLogs, onFlipperLogLine } from '../subghz/pull';
 import { onSdPullLine } from './sdpull';
 import { claimBoard, releaseBoard } from './claims';
+import { claimTimeSend, dropCoreFiles, noteFilesUnsupported, noteTimeSent, onTimeReply, onUmbravoxFileLine } from '../umbravox/pull';
+import { parseCluster, clusterStep } from '../umbravox/pullcore';
 import { noteAp } from '../drive/feed';
 import { dropLoraBoard, getBoardLora, onBoardLoraLine } from '../lora/boards';
 import { noteCapture } from '../map/captures';
@@ -166,7 +168,7 @@ function onEvent(m: any) {
     // Through a Rune Link a board can be 'connected' before pairing is done (subscribing needs no
     // encryption, commands do): there the prompt closes only when the Link says pairing is over.
     if (m.state === 'connected' && state.passkeyFor === m.address && m.via !== 'rune-link') set({ passkeyFor: null });
-    if (m.state !== 'connected') { dropSubGhzSource(m.address); dropFlipperLogs(m.address); dropLoraBoard(m.address); }
+    if (m.state !== 'connected') { dropSubGhzSource(m.address); dropFlipperLogs(m.address); dropCoreFiles(m.address); dropLoraBoard(m.address); }
     // Every board streams its captures the way a Biscuit does (each sighting as it happens) and Rune
     // drops the repeats (drive/feed.ts). A board forgets "stream on" when its link drops, so it is
     // sent on every connect, including links a Rune Link kept across a Rune restart.
@@ -387,6 +389,12 @@ function onLine(address: string, raw: string) {
   if (typeof j.t === 'string' && j.t.startsWith('sg') && onFlipperLogLine(address, j)) { patch(address, p); return; }
   // SD logs copied at the end of a run (boards/sdpull.ts): kept out of the board log too.
   if ((j.t === 'logchunk' || j.t === 'logpart' || j.t === 'log' || j.t === 'logs') && onSdPullLine(address, j)) { patch(address, p); return; }
+  // SD-card logs from an UMBRAVOX handheld (umbravox/pull.ts), and its answer when its firmware cannot send them.
+  if (typeof j.t === 'string' && /^v(file|files|chunk|done)$/.test(j.t) && onUmbravoxFileLine(address, j)) { patch(address, p); return; }
+  if (j.t === 'err' && j.why === 'unsupported' && /^file/.test(String(j.cmd ?? ''))) { noteFilesUnsupported(address); patch(address, p); return; }
+  // Its clock anchor (answer to "time"), and the quiet "unsupported" from older firmware.
+  if (j.t === 'time') { onTimeReply(address, j); patch(address, p); return; }
+  if (j.t === 'err' && j.cmd === 'time') { patch(address, p); return; }
   // LoRa (boards with an SX1262): nodes and radio settings, kept in lora/boards.ts.
   if ((j.t === 'lora' || j.t === 'lorastat' || j.t === 'loranode') && onBoardLoraLine(address, b.name, j)) { patch(address, p); return; }
   switch (j.t) {
@@ -395,6 +403,7 @@ function onLine(address: string, raw: string) {
       // An UMBRAVOX core in its Rune mode speaks Sigil and says so in fw ("umbravox/2.0.0"): it keeps its own name.
       // sigil-scope (an S3 that scans cell towers only) is "Scope-": told apart from a sigil-sense S3 at a glance.
       const brand = String(j.fw ?? '').startsWith('umbravox/') ? 'UMBRAVOX' : String(j.fw ?? '').startsWith('sigil-scope/') ? 'Scope' : 'Sigil';
+      if (brand === 'UMBRAVOX' && claimTimeSend(address)) { const utc = Math.floor(Date.now() / 1000); noteTimeSent(address, utc); sendTo(address, `time ${utc}`).catch(() => {}); }
       p.name = b.kind === 'dragon' ? `Dragon Detector ${j.id}` : b.kind === 'flipper' ? `${brand}-${j.id} via Flipper` : b.kind === 'usb' ? `${brand}-${j.id} via USB` : `${brand}-${j.id}`;
       break;
     }
@@ -439,13 +448,17 @@ function onLine(address: string, raw: string) {
         // A core's full reply lists its nodes; the role event does not, so keep the last list until the next reply.
         if (j.role !== 'core') p.cnodes = undefined;
         else if (Array.isArray(j.list)) {
-          const all: Record<string, ClusterNode> = {};
-          for (const x of j.list) if (x && typeof x.id === 'string') all[x.id] = { id: x.id, rx: Number(x.rx) || 0, lastAt: now - (Number(x.age) || 0) * 1000 };
-          p.cnodes = all;
+          // An UMBRAVOX handheld also says which coordinator each node reports through, and lists the coordinators.
+          const tree = parseCluster(j, now);
+          const st = clusterStep({ shown: b.cnodes, stage: b.cstage }, j, now);
+          p.cnodes = st.shown; p.cstage = st.stage;
+          p.ccoords = tree.coords;
         }
       }
+      // The rest of a reply's node list (one line holds only so many): added to the list the reply set.
+      if (j.ev === 'more') { const st = clusterStep({ shown: b.cnodes, stage: b.cstage }, j, now); p.cnodes = st.shown; p.cstage = st.stage; }
       // A node joined or went quiet: ask the core for its list now rather than at the next poll.
-      if (j.ev === 'node_join' || j.ev === 'node_lost' || j.ev === 'role') bridge()?.send(address, 'cluster').catch(() => {});
+      if (j.ev === 'node_join' || j.ev === 'node_lost' || j.ev === 'coord_join' || j.ev === 'coord_lost' || j.ev === 'role') bridge()?.send(address, 'cluster').catch(() => {});
       break;
     case 'upload': if (j.state) p.upload = j; break;
     // Dragon Detector over USB (desktop/serial.js): its detector view and node state.

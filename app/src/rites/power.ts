@@ -109,20 +109,34 @@ export function emberPlan(p: number, rand: () => number): EmberSpec[] {
   return out;
 }
 
-type CNode = { id: string; rx: number; lastAt: number };
+type CNode = { id: string; rx: number; lastAt: number; via?: string };
+type CCoord = { id: string; nodes: number; rx: number; lastAt: number };
 export type CoreNode = { key: string; live: boolean; flareAt: number; rx: number };
 
-/** A core's nodes as sigils: sorted by id (as the UMBRAVOX tab lists them), at most twelve. */
-export function coreNodes(cnodes: Record<string, CNode> | undefined, now: number): CoreNode[] {
+/** A core's nodes as sigils: sorted by id (as the UMBRAVOX tab lists them), at most twelve. A node behind a
+ *  coordinator has no record count of its own (the handheld does not know it), so it takes an even share of what
+ *  its coordinator delivered: its seal slot warms with the coordinator's work instead of sitting cold. */
+export function coreNodes(cnodes: Record<string, CNode> | undefined, now: number, ccoords?: Record<string, CCoord>): CoreNode[] {
+  const rxOf = (n: CNode) => {
+    const c = n.via ? ccoords?.[n.via] : undefined;
+    return c ? c.rx / Math.max(1, c.nodes) : n.rx;
+  };
   return Object.values(cnodes ?? {})
     .sort((a, b) => a.id.localeCompare(b.id))
     .slice(0, MAX_NODES)
-    .map((n) => ({ key: n.id, live: now - n.lastAt < LIVE_MS, flareAt: n.lastAt, rx: n.rx }));
+    .map((n) => ({ key: n.id, live: now - n.lastAt < LIVE_MS, flareAt: n.lastAt, rx: rxOf(n) }));
+}
+
+/** How strongly the background seal shows: faint behind most pages (16% at rest, 28% with the nodes running hot),
+ *  stronger behind the drive pages, where it is the backdrop to the drive itself (60% to 90%). */
+export function sealOpacity(fire: number, strong: boolean): number {
+  const f = clamp(fire, 0, 1);
+  return strong ? 0.6 + f * 0.3 : 0.16 + f * 0.12;
 }
 
 export type CoreBoard = {
   address: string; status: string; name?: string; kind?: string; info?: { fw?: string }; cluster?: { role: string };
-  cnodes?: Record<string, CNode>; rate?: { wifi: number; ble: number }; run?: boolean;
+  cnodes?: Record<string, CNode>; ccoords?: Record<string, CCoord>; rate?: { wifi: number; ble: number }; run?: boolean;
 };
 
 /** The connected UMBRAVOX core (lowest address if several), its nodes and how many are live; null if none.
@@ -133,7 +147,7 @@ export function coreOf<B extends CoreBoard>(boards: B[], now: number): { board: 
       && (String(b.info?.fw ?? '').startsWith('umbravox/') || /^UMBRAVOX-/.test(b.name ?? '')))
     .sort((a, b) => (a.address < b.address ? -1 : a.address > b.address ? 1 : 0));
   if (!cores.length) return null;
-  const nodes = coreNodes(cores[0].cnodes, now);
+  const nodes = coreNodes(cores[0].cnodes, now, cores[0].ccoords);
   return { board: cores[0], nodes, liveN: nodes.filter((n) => n.live).length };
 }
 

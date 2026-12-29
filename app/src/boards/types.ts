@@ -41,6 +41,9 @@ export type BoardLive = {
   cluster?: { role: string; linked: boolean; nodes: number; id?: string; core?: string; list?: { id: string; rx: number; age: number }[] };
   /** Nodes linked to this board as a core: a Sigil cluster core's list, or the nodes a Biscuit hub relays from. */
   cnodes?: Record<string, ClusterNode>;
+  cstage?: Record<string, ClusterNode>;    // an UMBRAVOX node list still arriving in "more" lines (pullcore clusterStep)
+  /** UMBRAVOX handheld: its live coordinators (the nodes behind one carry `via`). */
+  ccoords?: Record<string, { id: string; nodes: number; rx: number; lastAt: number }>;
   /** Biscuit only: its node role and fleet setup, as it last reported them. */
   bnodes?: BiscuitNodeCfg;
   /** The board's own channel list ({"t":"chans"}): manual list or auto (its band's table). chansAt: when it last said. */
@@ -52,6 +55,8 @@ export type BoardLive = {
  * rx: records the core got from it (Sigil: the core's count; Biscuit: rows Rune saw relayed this session).
  * lastAt: when it was last heard (ms). name, fw, online, batt: what a Biscuit hub reports about it, if anything. */
 export type ClusterNode = { id: string; rx: number; lastAt: number; name?: string; fw?: string; online?: boolean; batt?: number;
+  /** UMBRAVOX: the coordinator this node reports through; absent when the handheld runs it directly. */
+  via?: string;
   /** Biscuit hub only. pending: found by discovery but not saved yet. state: the hub's word for it. listed: false once a
    * full node list from the hub left it out (removed); undefined while no list has been read. */
   pending?: boolean; state?: string; encrypted?: boolean; listed?: boolean;

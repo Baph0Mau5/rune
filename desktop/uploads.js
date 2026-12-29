@@ -5,7 +5,7 @@
 // without a MAC address (invalid_mac). Your own endpoints are sent Wi-Fi and Bluetooth only.
 // Keys come from the keyring (keys.js). ADS-B goes through adsb-upload.js; this page shows both.
 //
-// The logs: Rune's own drives (Documents/Rune/drives) and, when the master log is found, the board
+// The logs: Rune's own drives (Documents/Rune/drives), logs pulled off UMBRAVOX handhelds, and, when the master log is found, the board
 // logs still waiting in its pending-upload/ folder. A drive written to in the last 3 minutes is
 // still going, and waits.
 //
@@ -67,6 +67,9 @@ function rowCount(file, st) {
 }
 const isWigle = (file) => { try { const fd = fs.openSync(file, 'r'); const b = Buffer.alloc(16); fs.readSync(fd, b, 0, 16, 0); fs.closeSync(fd); return b.toString('utf8').startsWith('WigleWifi'); } catch { return false; } };
 
+// Session logs pulled off UMBRAVOX handhelds (vfiles.js): Documents/Rune/umbravox/<core>/sessions.
+const umbravoxDirs = () => { const base = path.join(documents, 'Rune', 'umbravox'); try { return fs.readdirSync(base).map((c) => path.join(base, c, 'sessions')); } catch { return []; } };
+
 function logs() {
   const out = [];
   // live: Rune's own drive logs grow while a run goes, so a recent one counts as still being written.
@@ -80,6 +83,7 @@ function logs() {
   };
   add(path.join(documents, 'Rune', 'drives'), 'Rune drive', true);
   add(path.join(documents, 'Rune', 'cells', 'upload'), 'Rune cell towers', true, 'cells');
+  for (const d of umbravoxDirs()) add(d, 'UMBRAVOX import');
   const md = masterDir();
   if (md) add(path.join(md, 'pending-upload'), 'Master log, waiting');
   for (const d of boardUploadDirs()) add(d, `${path.basename(path.dirname(d))} SD log`);
@@ -485,7 +489,7 @@ function receiptCounts() {
   const out = {};
   const name = (svc) => (svc === 'wdg' ? 'wdgwars' : svc);
   const md = masterDir();
-  for (const dir of [path.join(documents, 'Rune', 'drives'), path.join(documents, 'Rune', 'cells', 'upload'), ...(md ? [path.join(md, 'pending-upload')] : []), ...boardUploadDirs()]) {
+  for (const dir of [path.join(documents, 'Rune', 'drives'), path.join(documents, 'Rune', 'cells', 'upload'), ...umbravoxDirs(), ...(md ? [path.join(md, 'pending-upload')] : []), ...boardUploadDirs()]) {
     for (const per of Object.values(readDb(dir).files || {})) for (const [svc, e] of Object.entries(per || {})) if (e?.uploaded && !e.duplicate) out[name(svc)] = (out[name(svc)] || 0) + 1;
   }
   return out;

@@ -2,6 +2,7 @@
 // and capture points that carry a position (Rune's drive log rows from Biscuits, Sub-GHz finds from
 // Flippers). Sigil boards keep their own positioned rows on SD; only their counts reach Rune.
 import { bestFix } from '../boards/link';
+import { metres, MOVE_M, pointToSave, type SavedPoint } from './tracksave';
 
 export type TrackPoint = { lat: number; lon: number; at: number };
 export type CapturePoint = { lat: number; lon: number; at: number; kind: 'wifi' | 'ble' | 'subghz' | 'cell'; label: string };
@@ -22,6 +23,7 @@ const utc = (d: Date) => `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pa
 // Quoted when it holds a quote, comma or line break (\r too: some readers split rows on it).
 const csv = (s: string) => (/[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s);
 let pending = '', lastSaved = 0, writing = false;
+let lastPoint: SavedPoint | null = null;   // the last point written to the file (the map trail is separate)
 function save(p: TrackPoint, from: string) {
   if (!state.file || p.at - lastSaved > GAP_MS) {
     const d = new Date(p.at);
@@ -29,6 +31,7 @@ function save(p: TrackPoint, from: string) {
     pending = 'time_utc,lat,lon,from\n';
   }
   lastSaved = p.at;
+  lastPoint = p;
   pending += `${utc(new Date(p.at))},${p.lat.toFixed(6)},${p.lon.toFixed(6)},${csv(from)}\n`;
 }
 async function flush() {
@@ -45,11 +48,6 @@ const notify = () => listeners.forEach((l) => l(state));
 export const getTrack = () => state;
 export function subscribeTrack(cb: (s: TrackState) => void) { listeners.add(cb); cb(state); return () => { listeners.delete(cb); }; }
 
-function metres(a: { lat: number; lon: number }, b: { lat: number; lon: number }) {
-  const k = 111320, dx = (a.lon - b.lon) * k * Math.cos(((a.lat + b.lat) / 2) * Math.PI / 180), dy = (a.lat - b.lat) * k;
-  return Math.sqrt(dx * dx + dy * dy);
-}
-
 let started = false;
 export function startTrack() {
   if (started) return;
@@ -60,10 +58,11 @@ export function startTrack() {
     if (!f) { if (state.fix) { state = { ...state, fix: null }; notify(); } return; }
     const p = { lat: f.lat, lon: f.lon, at: now };
     const last = state.track[state.track.length - 1];
-    // A new track point once we have moved 5 m (GPS jitter while parked stays out).
-    const moved = !last || metres(last, p) >= 5;
+    // The map trail takes a point once we have moved 5 m (GPS jitter while parked stays out).
+    const moved = !last || metres(last, p) >= MOVE_M;
     const track = moved ? [...state.track, p].slice(-MAX_TRACK) : state.track;
-    if (moved) save(p, f.from);
+    // The file takes one on every tick (see tracksave.ts): parked, the last saved position with the new time.
+    save(pointToSave(lastPoint, p), f.from);
     state = { ...state, track, fix: { ...p, from: f.from } };
     notify();
   }, 2000);
