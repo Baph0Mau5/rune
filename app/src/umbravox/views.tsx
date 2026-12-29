@@ -103,7 +103,7 @@ function UmbravoxList({ s, rows, sel, onPick }: { s: LinkState; rows: Row[]; sel
         );
       })}
       <Rule />
-      <Body mute small>In Biscuit and WarDriveGo mode Umbravox has no remote node commands, so its fleet is set up on the board. In Rune mode it lists its nodes and Let nodes join opens enrollment. Rune receives the Wi-Fi access points the core and its nodes saw in the last 60 seconds, and logs them with this computer's GPS fix.</Body>
+      <Body mute small>In Biscuit and WarDriveGo mode Umbravox has no remote node commands, so its fleet is set up on the board. In Rune mode it lists its nodes and Let nodes join opens enrollment. Rune receives the Wi-Fi access points the core and its nodes saw in the last 60 seconds, and logs them with the GPS fix of this computer or a connected board.</Body>
     </Panel>
   );
 }
