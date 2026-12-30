@@ -5,7 +5,7 @@
 // {"t":"vchunk","o","e","d":base64} lines and ends with {"t":"vdone"}. A gap asks again from where it is.
 // Mirrors subghz/pull.ts (the Flipper's logs); the byte work is in pullcore.ts.
 import { sendTo } from '../boards/link';
-import { addFile, doneAction, joinBytes, parseTimeReply, takeChunk, toBase64, toImport, VFile } from './pullcore';
+import { addFile, doneAction, joinBytes, parseTimeReply, takeChunk, toBase64, toImport, type VFile } from './pullcore';
 
 export type VJob = { name: string; size: number; got: number; retries: number; asked?: number; saving?: boolean };
 export type CoreFiles = {
@@ -44,6 +44,8 @@ const stall = new Map<string, ReturnType<typeof setTimeout>>();
 const autoAll = new Set<string>();                 // addresses where the list should be followed by "import new"
 const MAX_RETRIES = 5;
 const STALL_MS = 8000;
+const listWait = new Map<string, ReturnType<typeof setTimeout>>();
+const LIST_MS = 10_000;                            // this long with no line of the list: it is not coming
 
 function put(address: string, p: Partial<CoreFiles>) {
   state = { ...state, [address]: { ...(state[address] ?? blank()), ...p } };
@@ -55,7 +57,20 @@ export function listCoreFiles(address: string, core: string, importNew = false) 
   coreOf.set(address, core || address.replace(/:/g, ''));
   if (importNew) autoAll.add(address); else autoAll.delete(address);
   put(address, { listing: true, error: undefined, saved: importNew ? 0 : state[address]?.saved ?? 0 });
-  sendTo(address, 'files').catch((e) => put(address, { listing: false, error: String(e?.message ?? e) }));
+  watchList(address);
+  sendTo(address, 'files').catch((e) => endList(address, String(e?.message ?? e)));
+}
+
+function watchList(address: string) {
+  clearTimeout(listWait.get(address));
+  listWait.set(address, setTimeout(() => endList(address, 'The core did not send its whole file list. Try again.'), LIST_MS));
+}
+
+// Listing ended without a whole list. A late one still shows, but imports nothing by itself.
+function endList(address: string, error: string) {
+  clearTimeout(listWait.get(address));
+  autoAll.delete(address);
+  put(address, { listing: false, error });
 }
 
 export function pullCoreFile(address: string, name: string) {
@@ -133,10 +148,12 @@ export function onUmbravoxFileLine(address: string, j: any): boolean {
     case 'vfile': {
       const s = state[address] ?? blank();
       put(address, { files: addFile(s.files, j) });
+      if (s.listing) watchList(address);
       return true;
     }
     case 'vfiles': {
-      put(address, { listing: false, listedAt: Date.now(), ...(j.err ? { error: `The core says: ${j.err}` } : {}) });
+      clearTimeout(listWait.get(address));
+      put(address, { listing: false, listedAt: Date.now(), error: j.err ? `The core says: ${j.err}` : undefined });
       const go = autoAll.has(address);
       autoAll.delete(address);
       markPulled(address, go);
@@ -184,6 +201,7 @@ export function onUmbravoxFileLine(address: string, j: any): boolean {
 /** An "unsupported" reply to "files" or "file …": this firmware cannot send its logs. */
 export function noteFilesUnsupported(address: string) {
   clearTimeout(stall.get(address));
+  clearTimeout(listWait.get(address));
   parts.delete(address);
   autoAll.delete(address);
   put(address, { listing: false, job: undefined, queue: [], unsupported: true });
@@ -211,6 +229,7 @@ export function dropCoreFiles(address: string) {
   sentUtc.delete(address);
   hints.delete(address);
   timeSent.delete(address);
+  if (state[address]?.listing) endList(address, 'The core disconnected before it sent its file list. Import again once it is back.');
   if (!state[address]?.job) return;
   fail(address, 'The core disconnected during the import. Import again once it is back.');
 }
