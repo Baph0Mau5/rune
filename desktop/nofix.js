@@ -141,13 +141,22 @@ function parseTrackCsv(text) {
 /** The handheld's session GPX -> [{ at, lat, lon }] for each <trkpt lat lon> that has a <time>. */
 function parseGpx(text) {
   const out = [];
-  const re = /<trkpt\b([^>]*?)(?:\/>|>([\s\S]*?)<\/trkpt>)/g;
   const attr = (s, n) => { const m = new RegExp(`\\b${n}\\s*=\\s*["']([^"']*)["']`).exec(s); return m ? parseFloat(m[1]) : NaN; };
-  let m;
-  while ((m = re.exec(String(text ?? '')))) {
-    const t = /<time>\s*([^<]+?)\s*<\/time>/.exec(m[2] || '');
-    if (!t) continue;
-    const p = { at: Date.parse(t[1]), lat: attr(m[1], 'lat'), lon: attr(m[1], 'lon') };
+  // Forward only, never back: the file comes from a device, and a pattern that backtracks can be made to take minutes.
+  const s = String(text ?? '');
+  for (let at = s.indexOf('<trkpt'); at >= 0; at = s.indexOf('<trkpt', at)) {
+    const gt = s.indexOf('>', at);
+    if (gt < 0) break;
+    const tag = s.slice(at + 6, gt);
+    at = gt + 1;
+    if (!/^\s/.test(tag) || tag.endsWith('/')) continue;   // another element, or a point with nothing in it
+    const end = s.indexOf('</trkpt>', at);
+    if (end < 0) break;
+    const body = s.slice(at, end);
+    at = end + 8;
+    const t0 = body.indexOf('<time>'), t1 = t0 < 0 ? -1 : body.indexOf('</time>', t0);
+    if (t1 < 0) continue;
+    const p = { at: Date.parse(body.slice(t0 + 6, t1).trim()), lat: attr(tag, 'lat'), lon: attr(tag, 'lon') };
     if (finitePt(p)) out.push(p);
   }
   return out;

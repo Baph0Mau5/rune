@@ -5,6 +5,9 @@ const fs = require('fs');
 const path = require('path');
 
 const FOLDERS = ['sessions', 'captures', 'nofix'];
+// What the handheld sends in each. sessions/ also holds files Rune writes (uploads.json, WD-*-placed.csv), which a
+// device must not be able to replace. pullcore.ts (okName) has the same rule for the list.
+const KINDS = { sessions: /\.(csv|gpx)$/i, captures: /\.pcap(ng)?$/i, nofix: /\.csv$/i };
 const clean = (s) => String(s).replace(/[^A-Za-z0-9._-]/g, '_').replace(/^\.+/, '');
 // The core's folder: its id, letters and digits only (no dots, so it can never be "..").
 const coreDir = (core) => String(core).replace(/[^A-Za-z0-9_-]/g, '_').replace(/^_+$/, '') || 'umbravox';
@@ -15,6 +18,7 @@ function target(base, core, name) {
   if (!m || !FOLDERS.includes(m[1])) return null;
   const file = clean(m[2]);
   if (!file || file !== m[2]) return null;   // anything that needed cleaning is not a name the firmware sends
+  if (!KINDS[m[1]].test(file) || /-placed\.csv$/i.test(file)) return null;
   return path.join(base, coreDir(core), m[1], file);
 }
 

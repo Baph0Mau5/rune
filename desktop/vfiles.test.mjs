@@ -49,3 +49,9 @@ test('nofix logs go under the core folder, in nofix/, and are listed as pulled',
     assert.deepEqual(await vf.pulled(dir, '180E'), { 'nofix/WD-1.csv': 3 });
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
+
+test("a device cannot name a file Rune writes itself, or a kind of file the handheld does not send", () => {
+  for (const n of ['sessions/uploads.json', 'sessions/WD-1-placed.csv', 'sessions/WD-1-PLACED.CSV', 'sessions/WD-1.csv.wigle', 'sessions/WD-1.csv.tmp',
+    'nofix/WD-1.gpx', 'captures/a.csv', 'captures/uploads.json', 'sessions/WD-1']) assert.equal(vf.target(base, '180E', n), null, n);
+  for (const n of ['sessions/WD-0012.csv', 'sessions/WD-20261229-065731.gpx', 'nofix/WD-20261229-065731.csv', 'captures/capture0003.pcap']) assert.ok(vf.target(base, '180E', n), n);
+});

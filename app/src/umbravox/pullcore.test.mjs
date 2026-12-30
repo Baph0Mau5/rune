@@ -135,3 +135,8 @@ test('doneAction saves a whole file, asks once for a missing end', () => {
   assert.equal(doneAction({ got: 5 }, 9), 'resume');
   assert.equal(doneAction({ got: 5, asked: 5 }, 9), 'ignore');
 });
+
+test('addFile leaves out names Rune would not save', () => {
+  for (const n of ['sessions/uploads.json', 'sessions/WD-1-placed.csv', 'nofix/WD-1.gpx', 'captures/a.csv']) assert.deepEqual(addFile([], { n, b: 3 }), [], n);
+  for (const n of ['sessions/WD-1.csv', 'sessions/WD-1.gpx', 'nofix/WD-1.csv', 'captures/capture0001.pcap']) assert.equal(addFile([], { n, b: 3 }).length, 1, n);
+});

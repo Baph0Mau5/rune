@@ -10,8 +10,10 @@ export type TreeNode = { id: string; rx: number; lastAt: number; via?: string };
 export const runsUmbravox = (b?: { info?: { fw?: unknown } | null }) => String(b?.info?.fw ?? '').startsWith('umbravox/');
 
 const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : 0);
-// Only the folders the handheld offers, and never a way out of them.
-const okName = (n: string) => /^(sessions|captures|nofix)\/[^/]+$/.test(n) && !n.includes('..');
+// Only the folders and kinds of file the handheld offers, never a way out of them, and never a file Rune writes
+// there itself. desktop/vfiles.js (target) has the same rule for saving.
+const okName = (n: string) => /^(sessions\/[^/]+\.(csv|gpx)|captures\/[^/]+\.pcap(ng)?|nofix\/[^/]+\.csv)$/i.test(n)
+  && !/-placed\.csv$/i.test(n) && !n.includes('..');
 
 /** One {"t":"vfile"} line into the list: one entry per name, newest (highest) name first. */
 export function addFile(list: VFile[], j: { n?: unknown; b?: unknown }): VFile[] {

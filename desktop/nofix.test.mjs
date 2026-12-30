@@ -423,3 +423,19 @@ test('F1: a hint that is not whole numbers is ignored (it could not be saved and
   assert.equal(nf.pickAnchor([], 7, { boot: 7, ms: 1, utc: 2.5 }), null);
   assert.equal(nf.pickAnchor([], 7, { boot: '7', ms: 1, utc: 2 }), null);
 });
+
+test('parseGpx reads whole points, skips empty and cut ones', () => {
+  const pt = (a, b, t) => `<trkpt lat="${a}" lon='${b}'><ele>1</ele><time> ${t} </time></trkpt>`;
+  const got = nf.parseGpx(`<gpx><trk><trkseg><trkpt lat="9" lon="9"/>${pt(1, 2, '2026-12-29T18:00:00Z')}\n<trkpt lat="5" lon="5"></trkpt><trkpts/>${pt(3, 4, '2026-12-29T18:00:02Z')}<trkpt lat="7" lon="7"><time>2026-12`);
+  assert.deepEqual(got.map((p) => [p.lat, p.lon, p.at]), [[1, 2, Date.UTC(2026, 11, 29, 18)], [3, 4, Date.UTC(2026, 11, 29, 18, 0, 2)]]);
+  assert.deepEqual(nf.parseGpx(undefined), []);
+});
+
+test('parseGpx takes no longer than the file is long, whatever is in it', () => {
+  const n = 60000;
+  for (const s of ['<trkpt lat="1" lon="2">'.repeat(n), '<trkpt '.repeat(n), `<trkpt lat="1" lon="2"><time>${' '.repeat(n)}</trkpt>`, `<trkpt lat="1" lon="2">${'<time>'.repeat(n)}</trkpt>`]) {
+    const t = Date.now();
+    assert.deepEqual(nf.parseGpx(s), []);
+    assert.ok(Date.now() - t < 500, `${s.slice(0, 30)}: ${Date.now() - t} ms`);
+  }
+});
