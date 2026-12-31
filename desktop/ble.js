@@ -481,10 +481,10 @@ async function takeBackFromLink() {
 let api = null;
 function bleApi() { return api; }
 
-function setup({ ipcMain, allowed, sendToPage, userData, serial }) {
+function setup({ ipcMain, allowed, sendToPage, userData, serial, documents }) {
   send = sendToPage;
   prefsFile = path.join(userData, 'bluetooth.json');
-  hvnt3r.setup({ sendToPage });
+  hvnt3r.setup({ sendToPage, documents });
   runelink.setup({ sendToPage, userData, remembered: wanted, onAttach: () => { handToLink().catch(() => {}); }, onDetach: () => { takeBackFromLink().catch(() => {}); } });
   const viaLink = () => runelink.active();
   api = {

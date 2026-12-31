@@ -43,6 +43,10 @@ contextBridge.exposeInMainWorld('runeDesktop', {
   cellsAppend(name, text) { return ipcRenderer.invoke('cells-append', String(name), String(text)); },
   cellsUploadAppend(name, text) { return ipcRenderer.invoke('cells-upload-append', String(name), String(text)); },
   openCells() { return ipcRenderer.invoke('cells-open'); },
+  // Stingray captures (app/src/hvnt3r): open the folder, or prep a capture for the EFF (write the
+  // note beside the ZIP, open the folder, open Signal). dir is one of Rune's own capture folders.
+  openStingrays() { return ipcRenderer.invoke('stingray-open'); },
+  submitStingray(dir, note) { return ipcRenderer.invoke('stingray-submit', String(dir || ''), String(note || '')); },
   loraAppend(name, text) { return ipcRenderer.invoke('lora-append', String(name), String(text)); },
   openLora() { return ipcRenderer.invoke('lora-open'); },
   subghzSave(who, name, text) { return ipcRenderer.invoke('subghz-save', String(who), String(name), String(text)); },

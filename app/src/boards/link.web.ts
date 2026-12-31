@@ -15,7 +15,7 @@ import { noteAp } from '../drive/feed';
 import { dropLoraBoard, getBoardLora, onBoardLoraLine } from '../lora/boards';
 import { noteCapture } from '../map/captures';
 import { addCell } from '../cells/store';
-import { addStingray } from '../hvnt3r/store';
+import { addStingray, noteStingrayCapture } from '../hvnt3r/store';
 export type { BoardLive, FoundBoard, LinkState, LinkStatus, LocalGps } from './types';
 
 type Bridge = {
@@ -445,6 +445,8 @@ function onLine(address: string, raw: string) {
     case 'cell': addCell(address, b.name, j, okBoardPos(j) ? null : bestFix(now)); patch(address, { heardAt: now }); return;
     // Sigil-Hvnt3r: a suspected fake base station (hvnt3r/store.ts pops it up and keeps it).
     case 'stingray': addStingray(address, b.name, j, bestFix(now)); break;
+    // Sigil-Hvnt3r: the capture ZIP desktop/hvnt3r.js saved for an alert, ready to submit to the EFF.
+    case 'stingray-capture': noteStingrayCapture(address, j); break;
     // Per-AP lines: boards on USB send every one (Bluetooth boards only after "stream on").
     // Streamed lines skip the board's state entirely: at 20-80 a second, a patch per line would
     // re-render the page for nothing (stat lines keep heardAt fresh).

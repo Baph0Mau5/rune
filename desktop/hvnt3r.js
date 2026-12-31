@@ -14,6 +14,8 @@
 // device's /api/gps, so its own CSV and recordings get positions. Anything else is ignored.
 const http = require('http');
 const os = require('os');
+const fs = require('fs');
+const path = require('path');
 
 const HOST = '192.168.1.1';
 const PORT = 8080;
@@ -27,6 +29,10 @@ let probing = false;
 let dev = null;
 // Disconnected by hand: not opened again until its network goes away and comes back, or it is connected again.
 let refused = false;
+// ~/Documents, from main.js: where Stingray captures are saved (Rune/stingrays/<recording>/capture.zip).
+let docsDir = null;
+// Recordings whose capture ZIP is already saved this run: the same recording is pulled once, not per alert.
+const captured = new Set();
 
 const addressOf = (host) => `hvnt3r:${host}`;
 const isHvnt3r = (a) => String(a).startsWith('hvnt3r:');
@@ -59,6 +65,55 @@ function get(path, ms) {
   });
 }
 
+// Pull a file off the device (binary): the capture ZIP is tens of MB, so collect into Buffers.
+function download(path, ms) {
+  return new Promise((resolve, reject) => {
+    const req = http.get({ host: HOST, port: PORT, path, timeout: ms }, (res) => {
+      if (res.statusCode !== 200) { res.resume(); reject(new Error(`HTTP ${res.statusCode}`)); return; }
+      const chunks = [];
+      let size = 0;
+      res.on('data', (c) => { size += c.length; if (size > 256 << 20) { req.destroy(new Error('too big')); return; } chunks.push(c); });
+      res.on('end', () => resolve(Buffer.concat(chunks)));
+      res.on('error', reject);
+    });
+    req.on('timeout', () => req.destroy(new Error('timeout')));
+    req.on('error', reject);
+  });
+}
+
+// A folder name from a recording name: keep it plain, no path separators.
+const safeName = (s) => String(s).replace(/[^A-Za-z0-9._-]/g, '_').slice(0, 80) || 'recording';
+
+// On a Stingray alert, save the device's current recording as the ZIP the EFF wants (qmdl + pcap +
+// metadata). One ZIP per recording: later alerts in the same recording point at the same folder. Rune
+// (app/src/hvnt3r/store.ts) builds the submission note and offers the one-tap Signal hand-off.
+async function captureForAlert(d, j) {
+  if (!docsDir) return;
+  let name = '';
+  try {
+    const man = JSON.parse(await get('/api/qmdl-manifest', 5000));
+    const entries = Array.isArray(man?.entries) ? man.entries : [];
+    const cur = typeof man?.current_entry === 'number' ? man.current_entry : -1;
+    const entry = (cur >= 0 && entries[cur]) || entries[entries.length - 1];
+    name = entry?.name ? String(entry.name) : '';
+  } catch { /* no manifest: fall through to error below */ }
+  const version = d.info?.fw || 'sigil-hvnt3r/?';
+  if (!name) { line(d.address, { t: 'stingray-capture', at: j.at, msg: j.msg, ok: false, error: 'no recording', version }); return; }
+  const dir = path.join(docsDir, 'Rune', 'stingrays', safeName(name));
+  const zip = 'capture.zip';
+  try {
+    if (!captured.has(name)) {
+      await fs.promises.mkdir(dir, { recursive: true });
+      const buf = await download(`/api/zip/${encodeURIComponent(name)}`, 120000);
+      await fs.promises.writeFile(path.join(dir, zip), buf);
+      captured.add(name);
+    }
+    line(d.address, { t: 'stingray-capture', at: j.at, msg: j.msg, recording: name, dir, zip, ok: true, version });
+  } catch (e) {
+    line(d.address, { t: 'stingray-capture', at: j.at, msg: j.msg, recording: name, ok: false, error: String(e && e.message || e), version });
+  }
+}
+
 function infoLine(d, fw) {
   return {
     t: 'info', board: 'orbic', id: 'Orbic', fw, chip: 'MDM9207', screen: true, sd: false, gps: false, '5g': false,
@@ -77,7 +132,10 @@ function onLine(d, raw) {
       break;
     case 'cell': line(d.address, j); break;
     case 'alert':
-      if (j.kind === 'stingray') line(d.address, { t: 'stingray', severity: j.severity, msg: j.msg, at: j.at });
+      if (j.kind === 'stingray') {
+        line(d.address, { t: 'stingray', severity: j.severity, msg: j.msg, at: j.at });
+        captureForAlert(d, j).catch(() => {});
+      }
       break;
     default: break;   // gps echo, ping
   }
@@ -160,7 +218,7 @@ async function write(address, cmd) {
 function connect() { refused = false; return probe(); }
 function disconnect() { refused = true; close('off'); }
 
-function setup({ sendToPage }) { send = sendToPage; }
+function setup({ sendToPage, documents }) { send = sendToPage; docsDir = documents || null; }
 function start() {
   if (!timer) timer = setInterval(() => { probe().catch(() => {}); }, PROBE_MS);
   probe().catch(() => {});

@@ -465,6 +465,30 @@ async function createWindow() {
     await fs.promises.mkdir(subghzDir(), { recursive: true });
     await shell.openPath(subghzDir());
   });
+  // Stingray captures (app/src/hvnt3r): ~/Documents/Rune/stingrays/<recording>/. Each holds the EFF
+  // capture ZIP (desktop/hvnt3r.js saved it) and, once the user submits, the submission note.
+  const stingrayDir = () => path.join(docs(), 'Rune', 'stingrays');
+  // The EFF's only intake for Rayhunter captures: a Signal message to ElectronicFrontierFoundation.90.
+  const EFF_SIGNAL = 'https://signal.me/#eu/HZbPPED5LyMkbTxJsG2PtWc2TXxPUR1OxBMcJGLOPeeCDGPuaTpOi5cfGRY6RrGf';
+  ipcMain.handle('stingray-open', async (e) => {
+    if (!ownFrame(e)) return;
+    await fs.promises.mkdir(stingrayDir(), { recursive: true });
+    await shell.openPath(stingrayDir());
+  });
+  // Prep a capture for the EFF: write the note beside the ZIP, open the folder, and open Signal. The
+  // dir must be one of our own capture folders (never an arbitrary path from the page).
+  ipcMain.handle('stingray-submit', async (e, dir, note) => {
+    if (!ownFrame(e)) throw new Error('not allowed');
+    const base = path.resolve(stingrayDir());
+    const target = path.resolve(String(dir || ''));
+    if (target !== base && !target.startsWith(base + path.sep)) throw new Error('not a capture folder');
+    await fs.promises.mkdir(target, { recursive: true });
+    const text = String(note || '');
+    if (text) { await fs.promises.writeFile(path.join(target, 'submission.txt'), text, 'utf8'); clipboard.writeText(text); }
+    await shell.openPath(target);
+    await shell.openExternal(EFF_SIGNAL);
+    return { ok: true };
+  });
   // Device notes (antenna, firmware, comments): ~/Documents/Rune/devices/notes.json.
   const devDir = () => path.join(docs(), 'Rune', 'devices');
   ipcMain.handle('notes-load', async (e) => {
@@ -583,7 +607,7 @@ async function createWindow() {
   // Over-the-air updates (ota.js) watch the boards' answers on the way to the page.
   const toPage = (m) => { ota.observe(m); if (!win.isDestroyed()) win.webContents.send('ble-event', m); };
   serial.setup({ sendToPage: toPage });
-  ble.setup({ ipcMain, allowed: ownFrame, userData: app.getPath('userData'), sendToPage: toPage, serial });
+  ble.setup({ ipcMain, allowed: ownFrame, userData: app.getPath('userData'), sendToPage: toPage, serial, documents: docs() });
   ota.setup({ ipcMain, allowed: ownFrame, sendToPage: toPage, documents: docs(), bleApi: ble.bleApi() });
   osint.setup({ ipcMain, allowed: ownFrame, documents: docs() });
   streets.setup({ ipcMain, allowed: ownFrame, documents: docs(), shell, sendToPage: (m) => { if (!win.isDestroyed()) win.webContents.send('streets-event', m); } });
