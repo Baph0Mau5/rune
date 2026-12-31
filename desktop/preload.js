@@ -63,6 +63,7 @@ contextBridge.exposeInMainWorld('runeDesktop', {
   // SIGINT: every past wardrive log as columns (desktop/osint.js).
   osintLoad() { return ipcRenderer.invoke('osint-load'); },
   cellsHistory() { return ipcRenderer.invoke('cells-history'); },
+  celldbLookup(ids) { return ipcRenderer.invoke('celldb-lookup', Array.isArray(ids) ? ids.map(String).slice(0, 2000) : []); },
   // Streets: street tiles (Overpass / Geofabrik regions), coverage and route planning (desktop/streets.js).
   streetsStatus() { return ipcRenderer.invoke('streets-status'); },
   streetsCatalog() { return ipcRenderer.invoke('streets-catalog'); },

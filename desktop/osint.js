@@ -310,6 +310,36 @@ function load(documents) {
 /** Every driven path with times (for street coverage): flat Float64Arrays of lat, lon, t. Not sent to the page. */
 function trails(documents) { load(documents); return cache.timed; }
 
+// Places you stay (home, work), from every log row: no tower is placed near one, and the sightings there
+// are left out of the estimates (app/src/cells/towers.ts stayPlaces: the same rule, for this session).
+// A 250 m square where Rune sat for 20 minutes in all (gaps under 15 minutes between rows there), or
+// one that at least 3 drives, and a third of them, passed through (30 minutes without a row: next drive).
+const STAY_GRID_M = 250, DWELL_MS = 20 * 60000, DWELL_GAP_MS = 15 * 60000, DRIVE_GAP_MS = 30 * 60000;
+let staysFor = null, staysCached = [];
+function stays(d) {
+  if (d === staysFor) return staysCached;
+  const ord = [];
+  for (let i = 0; i < d.t.length; i++) if (d.t[i] > 0 && d.kind[i] !== KIND.adsb && d.kind[i] !== KIND.lora) ord.push(i);
+  ord.sort((a, b) => d.t[a] - d.t[b]);
+  const dLat = STAY_GRID_M / 111320;
+  const acc = new Map();
+  let drive = 0, prevT = 0, prevC = null;
+  for (const i of ord) {
+    const lat = d.lat[i], lon = d.lon[i];
+    const c = `${Math.floor(lat / dLat)}:${Math.floor(lon / (dLat / Math.max(0.05, Math.cos((lat * Math.PI) / 180))))}`;
+    if (prevC !== null && d.t[i] - prevT > DRIVE_GAP_MS) drive++;
+    let a = acc.get(c);
+    if (!a) acc.set(c, (a = { dwell: 0, drives: new Set(), lat: 0, lon: 0, n: 0 }));
+    a.drives.add(drive); a.lat += lat; a.lon += lon; a.n++;
+    if (prevC === c && d.t[i] - prevT < DWELL_GAP_MS) a.dwell += d.t[i] - prevT;
+    prevT = d.t[i]; prevC = c;
+  }
+  const drives = drive + 1, out = [];
+  for (const a of acc.values()) if (a.dwell >= DWELL_MS || (a.drives.size >= 3 && a.drives.size >= drives / 3)) out.push([a.lat / a.n, a.lon / a.n]);
+  staysFor = d; staysCached = out;
+  return out;
+}
+
 function setup({ ipcMain, allowed, documents }) {
   ipcMain.handle('osint-load', (e) => {
     if (!allowed(e)) throw new Error('not allowed');
@@ -325,6 +355,7 @@ function setup({ ipcMain, allowed, documents }) {
       out.id.push(d.id[i]); out.name.push(d.name[i]); out.extra.push(d.extra[i]);
       out.lat.push(d.lat[i]); out.lon.push(d.lon[i]); out.t.push(d.t[i]); out.rssi.push(d.rssi[i]);
     }
+    out.stays = stays(d);
     return out;
   });
 }

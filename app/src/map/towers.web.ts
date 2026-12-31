@@ -1,13 +1,17 @@
-// The cell tower layer (cells/towers.ts) for any Leaflet map: a tower mark at each estimate, and a dashed
-// circle for how far off it may be. Each map has its own switch, kept between runs: a "Towers" button in
+// The cell tower layer (cells/towers.ts) for any Leaflet map: a tower mark at each one (white: OpenCelliD's
+// position, orange: estimated, grey: a rough estimate), and a dashed circle for how far off it may be. Each map has its own switch, kept between runs: a "Towers" button in
 // the map's corner, or (control: false) the map's own row of layer switches (useTowersShown).
 import L from 'leaflet';
 import { getTowers, setTowersShown, subscribeTowers, subscribeTowersShown, Tower, towersShown, towerTitle } from '../cells/towers';
 import { textTip } from '../maptext';
 
 export const TOWER_COLOR = '#ff8a1f';
-const Q_COLOR = { good: TOWER_COLOR, fair: '#ffb86b', rough: '#9a8a7a' } as const;
-const Q_TEXT = { good: 'good', fair: 'fair', rough: 'rough' } as const;
+const Q_COLOR = { known: '#ffffff', good: TOWER_COLOR, fair: '#ffb86b', rough: '#9a8a7a' } as const;
+const HOW = {
+  known: 'position from OpenCelliD',
+  fit: 'estimated from how its signal falls off',
+  centre: 'estimated: the centre of where it was heard, so it sits near the roads',
+} as const;
 
 let styled = false;
 function addStyle() {
@@ -30,7 +34,7 @@ const icon = (t: Tower) => L.divIcon({
 
 const ago = (t: number) => (t ? new Date(t).toLocaleDateString([], { month: 'short', day: 'numeric' }) : '');
 const tipText = (t: Tower) =>
-  `Cell tower (estimated, ${Q_TEXT[t.quality]}): ${towerTitle(t)}${t.detail ? ` · ${t.detail}` : ''} · from ${t.spots} spot${t.spots === 1 ? '' : 's'}`
+  `Cell tower (${HOW[t.method]}${t.method === 'known' ? '' : `, ${t.quality}`}): ${towerTitle(t)}${t.detail ? ` · ${t.detail}` : ''} · from ${t.spots} spot${t.spots === 1 ? '' : 's'}`
   + `${t.spots > 1 ? ` over ${t.spreadM >= 1000 ? `${(t.spreadM / 1000).toFixed(1)} km` : `${t.spreadM} m`}` : ''} · within about ${t.radiusM >= 1000 ? `${(t.radiusM / 1000).toFixed(1)} km` : `${t.radiusM} m`}`
   + ` · strongest ${t.best}${t.last ? ` · last ${ago(t.last)}` : ''}`;
 
@@ -56,7 +60,11 @@ export function addTowerLayer(map: L.Map, mapId: string, opts: { control?: boole
       marks.set(t.key, { m, c, v });
     }
     for (const [k, x] of marks) if (!want.has(k)) { x.m.remove(); x.c.remove(); marks.delete(k); }
-    if (btn) btn.textContent = `▲ TOWERS ${marks.size}`;
+    if (btn) {
+      const h = getTowers().hidden;
+      btn.textContent = `▲ TOWERS ${marks.size}${h ? ` · ${h} WAITING` : ''}`;
+      btn.title = `Show or hide the cell towers.${h ? ` ${h} cells are not placed yet: heard from too few places, or only near where you stay (home, work), where Rune never puts one. Driving past them from more sides places them.` : ''}`;
+    }
   };
   const show = () => {
     const on = towersShown(mapId);
@@ -71,7 +79,6 @@ export function addTowerLayer(map: L.Map, mapId: string, opts: { control?: boole
       onAdd() {
         const b = L.DomUtil.create('button', 'rune-towers-btn');
         b.setAttribute('type', 'button');
-        b.title = 'Show or hide the estimated cell tower positions';
         L.DomEvent.disableClickPropagation(b);
         b.onclick = () => setTowersShown(mapId, !towersShown(mapId));
         btn = b;

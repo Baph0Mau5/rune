@@ -12,7 +12,7 @@ import { getOsint, KIND_COLOR, KIND_LABEL, KINDS, Kind, Layers, loadOsint, osint
 import { coords, deviceName, mac } from '../privacy';
 import { logDir } from '../logroot';
 import { MergePanel } from './merge';
-import { useTowersShown } from '../cells/towers';
+import { getTowers, subscribeTowers, TowerState, useTowersShown } from '../cells/towers';
 
 export function useOsint(): OsintState {
   const [s, setS] = useState(getOsint());
@@ -168,11 +168,20 @@ export function OsintView() {
   );
 }
 
+// "12 placed (3 from OpenCelliD) · 40 waiting · OpenCelliD off"
+function towerText(t: TowerState) {
+  const known = t.towers.filter((x) => x.method === 'known').length;
+  const db = !t.lookup.enabled ? 'OpenCelliD off (Settings > API Keys)' : t.lookup.error ? `OpenCelliD: ${t.lookup.error}` : t.lookup.pending ? `OpenCelliD: ${t.lookup.pending} to look up` : 'OpenCelliD on';
+  return `${n(t.towers.length)} placed${known ? ` (${n(known)} from OpenCelliD)` : ''} · ${n(t.hidden)} waiting for more driving · ${db}`;
+}
+
 /** SIGINT > Sources: what the map was built from. */
 export function OsintSourcesView() {
   const t = useTheme();
   const s = useOsint();
   const d = s.data;
+  const [towers, setTowers] = useState<TowerState>(getTowers());
+  useEffect(() => subscribeTowers(setTowers), []);
   useEffect(() => { if (!d && !s.loading) loadOsint(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const groups = useMemo(() => {
     const g: Record<string, { files: number; rows: number }> = {};
@@ -183,9 +192,10 @@ export function OsintSourcesView() {
     <Screen>
       <Panel>
         <Heading>SOURCES</Heading>
-        <Body small>The map is built from the master log of past wardrives (and its rows still waiting to upload), Rune's own drive logs that are not merged yet, the Sub-GHz logs (Rune's and the ones pulled off Flippers), saved tracks, and LoRa nodes this computer's radio heard. Aircraft come from the ADS-B log (adsb.csv beside the master log) that War Rig &gt; ADS-B writes. Cells come from Rune's cell logs (Documents/Rune/cells); the tower marks are estimates worked out from where each cell was heard and how strongly. Routes are the saved tracks plus the path the logged rows trace in time order.</Body>
+        <Body small>The map is built from the master log of past wardrives (and its rows still waiting to upload), Rune's own drive logs that are not merged yet, the Sub-GHz logs (Rune's and the ones pulled off Flippers), saved tracks, and LoRa nodes this computer's radio heard. Aircraft come from the ADS-B log (adsb.csv beside the master log) that War Rig &gt; ADS-B writes. Cells come from Rune's cell logs (Documents/Rune/cells); a tower mark is OpenCelliD's position for that cell when an OpenCelliD key is set, else worked out from where the cell was heard and how strongly. Rune never puts a tower near a place you stay (home, work), and waits until a cell was heard from enough places. Routes are the saved tracks plus the path the logged rows trace in time order.</Body>
         <Leader label="Master log" value={d?.master ?? (s.loading ? 'reading…' : 'not found')} />
         <Leader label="Read" value={d ? when(d.loadedAt) : '—'} />
+        <Leader label="Cell towers" value={towerText(towers)} />
         {Object.entries(groups).map(([k, x]) => <Leader key={k} label={k} value={`${n(x.rows)} rows · ${x.files} file${x.files === 1 ? '' : 's'}`} />)}
         <View style={{ flexDirection: 'row', gap: 8, marginTop: 6 }}>
           <HudButton primary label={s.loading ? 'Reading…' : 'Reload'} disabled={s.loading} onPress={() => loadOsint()} />

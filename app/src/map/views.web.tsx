@@ -124,7 +124,7 @@ export function MapTab() {
   const [fitKey, setFitKey] = useState(0);
   const [picked, setPicked] = useState<string | null>(null);
   const alerts = useAlerts();
-  const [towersOn, toggleTowers, towerCount] = useTowersShown('map');
+  const [towersOn, toggleTowers, towerCount, towersWaiting] = useTowersShown('map');
   const pc = picked ? caps.caps.find((c) => c.key === picked) : undefined;
   const filter = useMemo(() => ({ hidden, kinds }), [hidden, kinds]);
   const shownCount = caps.caps.filter((c) => visible(c, filter)).length;
@@ -156,7 +156,7 @@ export function MapTab() {
           <Text style={[v.mono, { color: t.mute, flexShrink: 1 }]} numberOfLines={2}>
             {`${shownCount.toLocaleString()} of ${caps.caps.length.toLocaleString()} on the map · `}
             {ALL.map((k) => <Text key={k} style={{ color: KIND_COLOR[k] }}>{`${KIND_LABEL[k]} `}</Text>)}
-            · each point is where that device heard it strongest; a tower mark is where that cell's tower probably is
+            · each point is where that device heard it strongest; a tower mark is where that cell's tower is{towersWaiting ? ` (${towersWaiting} cells not placed yet: heard from too few places, or only near where you stay)` : ''}
           </Text>
         </View>
       </View>
