@@ -183,6 +183,8 @@ const mncText = (mcc, mnc) => String(mnc).padStart(mcc >= 310 && mcc <= 316 ? 3 
 // Rune's cell logs (app/src/cells/store.ts): one row per sighting. A cell that gave its SIB1 has its
 // full identity and gets the same ID as its WiGLE row (<MCC><MNC>_<TAC>_<cell id>), so the two count
 // once; without one it is its frequency and PCI. Only rows with a position.
+// Cells with a full identity heard without a position (for an OpenCelliD lookup): id -> { name, extra }.
+let unplacedCells = new Map();
 function readCells(file, srcIdx, cols, cellSeen) {
   const lines = readText(file).split(/\r?\n/);
   if (!lines[0] || !lines[0].startsWith('time_utc,')) return 0;
@@ -194,7 +196,15 @@ function readCells(file, srcIdx, cols, cellSeen) {
     if (!lines[i]) continue;
     const f = splitCsv(lines[i]);
     const lat = Number(f[iLat]), lon = Number(f[iLon]);
-    if (!f[iLat] || !okPos(lat, lon)) continue;
+    if (!f[iLat] || !okPos(lat, lon)) {
+      const mcc = Number(f[iMcc]);
+      if (f[iMcc] && f[iMnc] !== '' && f[iTac] && f[iCi]) {
+        const plmn = `${String(mcc).padStart(3, '0')}${mncText(mcc, f[iMnc])}`;
+        unplacedCells.set(`${plmn}_${f[iTac]}_${f[iCi]}`, { name: `${String(f[iRat] || 'lte').toUpperCase()} ${plmnText(plmn)} PCI ${f[iPci]}`,
+          extra: [`band ${f[iBand]}`, `${f[iMhz]} MHz`, `EARFCN ${f[iE]}`, `TAC ${f[iTac]} · cell ${f[iCi]}`, f[iSrc] ? `by ${f[iSrc]}` : ''].filter(Boolean).join(' · '), t: utcMs(f[iT]) });
+      }
+      continue;
+    }
     const t = utcMs(f[iT]);
     const rat = String(f[iRat] || 'lte').toUpperCase();
     const mcc = Number(f[iMcc]), full = f[iMcc] && f[iMnc] !== '' && f[iTac] && f[iCi];
@@ -284,6 +294,7 @@ function load(documents) {
   const cols = new Cols(), routes = [], sources = [], timed = [];
   const src = (label, file) => { sources.push({ label, file, rows: 0 }); return sources.length - 1; };
   const cellSeen = new Set();
+  unplacedCells = new Map();
   for (const f of files.master) { const i = src(path.basename(f) === 'master.csv' ? 'master log' : `master log (pending upload) ${path.basename(f)}`, f); sources[i].rows = readWigle(f, i, cols, routes, timed, cellSeen); }
   for (const f of files.drives) { const i = src(`Rune drive ${path.basename(f)}`, f); sources[i].rows = readWigle(f, i, cols, routes, timed, cellSeen); }
   for (const f of files.cells) {
@@ -356,6 +367,9 @@ function setup({ ipcMain, allowed, documents }) {
       out.lat.push(d.lat[i]); out.lon.push(d.lon[i]); out.t.push(d.t[i]); out.rssi.push(d.rssi[i]);
     }
     out.stays = stays(d);
+    // The same row with a position counts there instead.
+    const placed = new Set(out.id);
+    out.unplaced = [...unplacedCells].filter(([id]) => !placed.has(id)).map(([id, u]) => ({ id, ...u }));
     return out;
   });
 }

@@ -34,9 +34,9 @@ const icon = (t: Tower) => L.divIcon({
 
 const ago = (t: number) => (t ? new Date(t).toLocaleDateString([], { month: 'short', day: 'numeric' }) : '');
 const tipText = (t: Tower) =>
-  `Cell tower (${HOW[t.method]}${t.method === 'known' ? '' : `, ${t.quality}`}): ${towerTitle(t)}${t.detail ? ` · ${t.detail}` : ''} · from ${t.spots} spot${t.spots === 1 ? '' : 's'}`
+  `Cell tower (${HOW[t.method]}${t.method === 'known' ? '' : `, ${t.quality}`}): ${towerTitle(t)}${t.detail ? ` · ${t.detail}` : ''} · ${t.spots ? `from ${t.spots} spot${t.spots === 1 ? '' : 's'}` : 'heard without a position'}`
   + `${t.spots > 1 ? ` over ${t.spreadM >= 1000 ? `${(t.spreadM / 1000).toFixed(1)} km` : `${t.spreadM} m`}` : ''} · within about ${t.radiusM >= 1000 ? `${(t.radiusM / 1000).toFixed(1)} km` : `${t.radiusM} m`}`
-  + ` · strongest ${t.best}${t.last ? ` · last ${ago(t.last)}` : ''}`;
+  + `${t.best > -900 ? ` · strongest ${t.best}` : ''}${t.last ? ` · last ${ago(t.last)}` : ''}`;
 
 /** Adds the tower layer to a map; returns the cleanup. mapId names its switch ("drive", "sigint", ...). */
 export function addTowerLayer(map: L.Map, mapId: string, opts: { control?: boolean } = {}): () => void {

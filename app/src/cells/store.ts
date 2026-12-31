@@ -139,15 +139,16 @@ export function addCell(address: string, from: string, j: any, fix: (Fix & { fro
     detail: `band ${c.band} · ${c.mhz.toFixed(1)} MHz${c.ci != null ? ` · cell ${c.ci}` : ''} · SNR ${c.snr.toFixed(1)} dB`,
     rssi: c.sig, lat: own ? c.lat : undefined, lon: own ? c.lon : undefined });
   wigleRow(c, op);
-  // The tower estimates (cells/towers.ts): the same ID the logs give it when they are read back.
-  if (okPos(c.lat, c.lon)) {
+  // The tower estimates (cells/towers.ts): the same ID the logs give it when they are read back. Without a
+  // position it only counts for an OpenCelliD lookup.
+  {
     const full = c.mcc != null && c.mnc != null && !!c.mcc && !!c.tac && !!c.ci;
     const plmn = full ? `${String(c.mcc).padStart(3, '0')}${String(c.mnc).padStart(c.mncd ?? (c.mcc! >= 310 && c.mcc! <= 316 ? 3 : 2), '0')}` : '';
-    noteTowerSample({
+    if (full || okPos(c.lat, c.lon)) noteTowerSample({
       id: full ? `${plmn}_${c.tac}_${c.ci}` : `${c.mhz.toFixed(1)}MHz_PCI${c.pci}`,
       name: `LTE${plmn ? ` ${plmn.slice(0, 3)}/${plmn.slice(3)}` : ''} PCI ${c.pci}`,
       detail: [`band ${c.band}`, `${c.mhz.toFixed(1)} MHz`, `EARFCN ${c.earfcn}`, full ? `TAC ${c.tac} · cell ${c.ci}` : '', `by ${from}`].filter(Boolean).join(' · '),
-      lat: c.lat!, lon: c.lon!, sig: c.sig, t: Math.floor(c.at / 1000) * 1000,
+      lat: okPos(c.lat, c.lon) ? c.lat! : NaN, lon: okPos(c.lat, c.lon) ? c.lon! : NaN, sig: c.sig, t: Math.floor(c.at / 1000) * 1000,
     });
   }
   const p = (v?: number, d = 6) => (v == null ? '' : v.toFixed(d));

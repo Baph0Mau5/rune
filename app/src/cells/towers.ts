@@ -201,7 +201,8 @@ export function stayPlaces(pts: { lat: number; lon: number; t: number }[]): [num
 }
 
 /** Every tower worth showing in these sightings; hidden: cells left off (too few places, or a place you stay). */
-export function estimateTowers(samples: Iterable<TowerSample>, stays: [number, number][] = [], known: Record<string, Known | null> = {}): { towers: Tower[]; hidden: number } {
+export function estimateTowers(samples: Iterable<TowerSample>, stays: [number, number][] = [], known: Record<string, Known | null> = {},
+  unplaced: Map<string, { name: string; detail: string; sig: number; t: number }> = new Map()): { towers: Tower[]; hidden: number } {
   const near = (lat: number, lon: number) => stays.some(([a, b]) => Math.abs(a - lat) < 0.01 && metres(a, b, lat, lon) < STAY_M);
   const groups = new Map<string, Group[]>();
   for (const s of samples) addTo(groups, s);
@@ -211,6 +212,13 @@ export function estimateTowers(samples: Iterable<TowerSample>, stays: [number, n
     const t = estimate(g, n, near, n === 0 ? known[g.id] : null);
     if (t) towers.push(t); else hidden++;
   });
+  // Heard only without a position, but OpenCelliD knows where its tower is.
+  for (const [id, u] of unplaced) {
+    const k = known[id];
+    if (groups.has(id) || !k) continue;
+    towers.push({ key: `${id}#0`, id, name: u.name, detail: u.detail, lat: k.lat, lon: k.lon, radiusM: Math.round(Math.max(100, Math.min(3000, k.range || 300))),
+      spots: 0, spreadM: 0, best: u.sig, quality: 'known', method: 'known', first: u.t, last: u.t });
+  }
   return { towers, hidden };
 }
 
@@ -222,6 +230,8 @@ export const towerTitle = (t: Tower) => t.name.replace(/\b(\d{3}\/\d{2,3})\b/, (
 export type TowerState = { towers: Tower[]; hidden: number; version: number; loaded: boolean; lookup: { enabled: boolean; pending: number; error?: string } };
 let state: TowerState = { towers: [], hidden: 0, version: 0, loaded: false, lookup: { enabled: false, pending: 0 } };
 const samples: TowerSample[] = [];
+// Cells with a full identity heard without a position: nothing to estimate from, but OpenCelliD can place them.
+const unplaced = new Map<string, { name: string; detail: string; sig: number; t: number }>();
 const seen = new Set<string>();   // id|second: a row read from the logs and the same sighting live count once
 const listeners = new Set<(s: TowerState) => void>();
 let queued = false, loading = false;
@@ -234,7 +244,7 @@ const FULL_ID = /^\d{5,6}_\d+_\d+$/;
 function recompute() {
   queued = false;
   const stays = [...logStays, ...stayPlaces(samples)];
-  const r = estimateTowers(samples, stays, known);
+  const r = estimateTowers(samples, stays, known, unplaced);
   state = { ...state, towers: r.towers, hidden: r.hidden, version: state.version + 1 };
   listeners.forEach((l) => l(state));
   lookUp();
@@ -245,7 +255,7 @@ const schedule = (ms = 1500) => { if (!queued) { queued = true; setTimeout(recom
 async function lookUp() {
   const f = desktop();
   if (!f?.celldbLookup || lookingUp) return;
-  const ids = [...new Set(samples.map((s) => s.id))].filter((id) => FULL_ID.test(id) && !asked.has(id));
+  const ids = [...new Set([...samples.map((s) => s.id), ...unplaced.keys()])].filter((id) => FULL_ID.test(id) && !asked.has(id));
   if (!ids.length) return;
   lookingUp = true;
   try {
@@ -262,17 +272,24 @@ async function lookUp() {
 }
 
 function push(s: TowerSample) {
-  if (!Number.isFinite(s.lat) || !Number.isFinite(s.lon) || (s.lat === 0 && s.lon === 0)) return;
+  if (!Number.isFinite(s.lat) || !Number.isFinite(s.lon) || (s.lat === 0 && s.lon === 0)) {
+    if (FULL_ID.test(s.id)) {
+      const u = unplaced.get(s.id);
+      unplaced.set(s.id, { name: s.name, detail: s.detail, sig: Math.max(s.sig, u?.sig ?? -999), t: s.t });
+    }
+    return;
+  }
   const k = `${s.id}|${Math.floor(s.t / 1000)}`;
   if (seen.has(k)) return;
   seen.add(k);
   samples.push(s);
 }
 
-/** A cell sighting with a position, this session (cells/store.ts). */
+/** A cell sighting this session (cells/store.ts); one without a position only counts for OpenCelliD. */
 export function noteTowerSample(s: TowerSample) { push(s); schedule(); }
 
-type History = { id: string[]; name: string[]; extra: string[]; lat: number[]; lon: number[]; t: number[]; rssi: number[]; stays?: [number, number][] };
+type History = { id: string[]; name: string[]; extra: string[]; lat: number[]; lon: number[]; t: number[]; rssi: number[]; stays?: [number, number][];
+  unplaced?: { id: string; name: string; extra: string; t: number }[] };
 type Lookup = { towers: Record<string, Known | null>; enabled: boolean; pending: number; error?: string };
 const desktop = (): { cellsHistory?(): Promise<History>; celldbLookup?(ids: string[]): Promise<Lookup> } | undefined =>
   (typeof window !== 'undefined' ? (window as any).runeDesktop : undefined);
@@ -286,6 +303,7 @@ async function loadHistory() {
     if (h) {
       for (let i = 0; i < h.id.length; i++) push({ id: h.id[i], name: h.name[i], detail: h.extra[i], lat: h.lat[i], lon: h.lon[i], sig: h.rssi[i], t: h.t[i] });
       logStays = Array.isArray(h.stays) ? h.stays : [];
+      for (const u of h.unplaced ?? []) if (!unplaced.has(u.id)) unplaced.set(u.id, { name: u.name, detail: u.extra, sig: -999, t: u.t });
     }
   } catch { /* no logs: this session's sightings only */ }
   loading = false;
