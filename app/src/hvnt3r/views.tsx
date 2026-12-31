@@ -7,7 +7,7 @@ import { useLink } from '../boards/views';
 import { isHvnt3rBoard } from '../boards/scope';
 import { useCells } from '../cells/views';
 import { IS_DESKTOP, notify, openStingrayFolder } from '../platform';
-import { Severity, Stingray, StingrayState, clearStingrays, dismissAllStingrays, dismissStingray, getStingrays, submitStingray, subscribeStingrays } from './store';
+import { Severity, Stingray, StingrayState, clearStingrays, dismissAllStingrays, dismissStingray, dismissStingrayPrompt, getStingrays, submitStingray, subscribeStingrays } from './store';
 
 export function useStingrays(): StingrayState {
   const [s, setS] = useState(getStingrays());
@@ -21,7 +21,7 @@ const where = (a: Stingray) => (a.lat != null && a.lon != null ? `${a.lat.toFixe
 
 // The one-tap EFF hand-off for an alert's capture. desktop/hvnt3r.js saves the Rayhunter ZIP the
 // moment the alert fires; this prepares the note and opens Signal to the EFF with it ready to send.
-function SubmitRow({ a }: { a: Stingray }) {
+function SubmitRow({ a, force }: { a: Stingray; force?: boolean }) {
   const t = useTheme();
   const [busy, setBusy] = useState(false);
   const cap = a.capture;
@@ -34,6 +34,10 @@ function SubmitRow({ a }: { a: Stingray }) {
   if (!cap) return <Text style={[x.small, { color: t.mute }]}>Saving the capture from the device…</Text>;
   if (!cap.ready) return (
     <Text style={[x.small, { color: TONE.Medium }]}>Capture not saved ({cap.error}). Open 192.168.1.1:8080, download the recording, and send it to the EFF yourself.</Text>
+  );
+  // Captured mid-drive: hold the send prompt until the drive ends (force shows it anyway, e.g. SIGINT).
+  if (cap.deferred && !force) return (
+    <Text style={[x.small, { color: t.mute }]}>Capture saved — Rune will ask you to submit it to the EFF when the drive ends.</Text>
   );
   return (
     <View style={{ gap: 4 }}>
@@ -80,6 +84,35 @@ export function StingrayToasts() {
   return <View style={x.stack} pointerEvents="box-none">{shown.map((a) => <Toast key={a.key} a={a} />)}</View>;
 }
 
+/** Over every page once a drive ends: the captures that drive flagged, ready to send to the EFF. */
+export function StingraySubmitPrompt() {
+  const t = useTheme();
+  const s = useStingrays();
+  const items = s.alerts.filter((a) => a.capture?.prompt && !a.capture.submitted);
+  if (!items.length) return null;
+  return (
+    <View style={x.promptWrap} pointerEvents="box-none">
+      <View style={[x.toast, { borderColor: t.acc }]} accessibilityRole="alert">
+        <View style={[x.head, { backgroundColor: t.acc }]}>
+          <Text style={x.headText}>DRIVE ENDED · {items.length} STINGRAY CAPTURE{items.length > 1 ? 'S' : ''}</Text>
+          <Pressable onPress={dismissStingrayPrompt} accessibilityRole="button" accessibilityLabel="Not now"><Text style={x.headText}>✕</Text></Pressable>
+        </View>
+        <View style={{ padding: 12, gap: 10 }}>
+          <Text style={[x.small, { color: t.fg }]}>This drive flagged a possible fake base station. Submit the capture to the EFF? It opens Signal with the details filled in; attach capture.zip and send. Captures hold your location — send only to the EFF.</Text>
+          {items.map((a) => (
+            <View key={a.key} style={{ gap: 4 }}>
+              <Text style={[x.tag, { color: TONE[a.severity] }]}>{a.severity.toUpperCase()} · {new Date(a.at).toLocaleString()}</Text>
+              <Text style={[x.small, { color: t.fg }]}>{a.msg}</Text>
+              <SubmitRow a={a} force />
+            </View>
+          ))}
+          <View style={{ flexDirection: 'row' }}><HudButton label="Not now" onPress={dismissStingrayPrompt} /></View>
+        </View>
+      </View>
+    </View>
+  );
+}
+
 /** SIGINT > Stingray. */
 export function StingrayView() {
   const t = useTheme();
@@ -117,7 +150,7 @@ export function StingrayView() {
             <Text style={[x.lineText, { color: t.fg }]}>{a.msg}</Text>
             {a.cell ? <Text style={[x.small, { color: t.fg }]}>{a.cell}</Text> : null}
             <Text style={[x.small, { color: t.mute }]}>{where(a)} · {a.deviceName}</Text>
-            {a.capture || !a.dismissed ? <SubmitRow a={a} /> : null}
+            {a.capture || !a.dismissed ? <SubmitRow a={a} force /> : null}
             {!a.dismissed ? <View style={{ flexDirection: 'row' }}><HudButton label="Dismiss" onPress={() => dismissStingray(a.key)} /></View> : null}
           </View>
         ))}
@@ -129,6 +162,7 @@ export function StingrayView() {
 
 const x = StyleSheet.create({
   stack: { position: 'absolute', top: 86, left: 18, width: 360, gap: 10, zIndex: 1001 },
+  promptWrap: { position: 'absolute', bottom: 24, right: 18, width: 380, zIndex: 1002 },
   toast: { borderWidth: 2, backgroundColor: 'rgba(8,8,11,0.97)', shadowColor: '#000', shadowOpacity: 0.6, shadowRadius: 12 },
   head: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingHorizontal: 12, paddingVertical: 5 },
   headText: { fontFamily: MONO_BOLD, fontSize: 12, letterSpacing: 1, color: '#000' },

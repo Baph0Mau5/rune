@@ -12,7 +12,7 @@
 // this computer, SIGINT > Stingray offers a one-tap hand-off to the EFF over Signal (the EFF's only
 // intake): Rune fills the note (date, place, device, version) and opens Signal; the user attaches the
 // ZIP and sends. Captures hold the user's location, so they go only to the EFF, never public.
-import type { Fix } from '../boards/drivelog';
+import { getDrive, subscribeDrive, type Fix } from '../boards/drivelog';
 import { getCells } from '../cells/store';
 import { submitStingrayCapture } from '../platform';
 import { playCue } from '../sound';
@@ -21,7 +21,9 @@ export type Severity = 'Low' | 'Medium' | 'High';
 /** The capture the device saved for an alert: the Rayhunter ZIP (qmdl + pcap + metadata) the EFF wants.
  *  desktop/hvnt3r.js pulls it from the device on the alert and reports it with a {"t":"stingray-capture"}
  *  line. ready once the ZIP is on this computer; submitted once it has been handed to Signal. */
-export type Capture = { ready: boolean; dir?: string; zip?: string; recording?: string; version?: string; error?: string; submitted?: boolean };
+// deferred: captured during a drive, so the send prompt waits for the drive's end (not raised yet).
+// prompt: the drive has ended and this capture is being offered for submission now.
+export type Capture = { ready: boolean; dir?: string; zip?: string; recording?: string; version?: string; error?: string; submitted?: boolean; deferred?: boolean; prompt?: boolean };
 export type Stingray = {
   key: string; at: number; device: string; deviceName: string; severity: Severity; msg: string;
   lat?: number; lon?: number; posFrom?: string;
@@ -49,6 +51,35 @@ function publish(alerts: Stingray[]) {
 }
 export const getStingrays = () => state;
 export function subscribeStingrays(cb: (s: StingrayState) => void) { listeners.add(cb); cb(state); return () => { listeners.delete(cb); }; }
+
+// Is a drive running? A capture made during one waits for the drive's end before Rune asks the user
+// to send it, so they are not fiddling with Signal mid-drive. The subscription is deferred a tick:
+// this module and boards/drivelog import each other, so the drive module may not be ready at load.
+let driveOn = false;
+function onDrive(d: unknown) {
+  const on = !!d;
+  if (driveOn && !on) releaseDriveCaptures(); // the drive ended: offer the drive's captures now
+  driveOn = on;
+}
+if (typeof subscribeDrive === 'function') {
+  const start = () => { driveOn = !!getDrive(); subscribeDrive(onDrive); };
+  typeof queueMicrotask === 'function' ? queueMicrotask(start) : setTimeout(start, 0);
+}
+
+/** Drive ended: turn every deferred capture into a live submit prompt. */
+function releaseDriveCaptures() {
+  let any = false;
+  const alerts = state.alerts.map((a) => {
+    if (a.capture?.deferred && !a.capture.submitted) { any = true; return { ...a, capture: { ...a.capture, deferred: false, prompt: true } }; }
+    return a;
+  });
+  if (any) { publish(alerts); playCue('alert'); }
+}
+
+/** "Not now" on the drive-end prompt: keep the captures (SIGINT > Stingray still offers them). */
+export function dismissStingrayPrompt() {
+  publish(state.alerts.map((a) => (a.capture?.prompt ? { ...a, capture: { ...a.capture, prompt: false } } : a)));
+}
 
 const severity = (v: unknown): Severity => (v === 'High' || v === 'Medium' ? v : 'Low');
 export const SEVERITY_RANK: Record<Severity, number> = { Low: 1, Medium: 2, High: 3 };
@@ -85,7 +116,7 @@ export function noteStingrayCapture(device: string, j: any) {
   const i = alerts.findIndex((a) => a.device === device && a.msg === msg); // newest first: the one just raised
   if (i < 0) return;
   const cap: Capture = j.ok
-    ? { ready: true, dir: typeof j.dir === 'string' ? j.dir : undefined, zip: typeof j.zip === 'string' ? j.zip : 'capture.zip', recording: j.recording, version: j.version }
+    ? { ready: true, dir: typeof j.dir === 'string' ? j.dir : undefined, zip: typeof j.zip === 'string' ? j.zip : 'capture.zip', recording: j.recording, version: j.version, deferred: driveOn }
     : { ready: false, recording: j.recording, version: j.version, error: typeof j.error === 'string' ? j.error : 'capture failed' };
   if (alerts[i].capture?.submitted) return; // never overwrite a capture already handed off
   alerts[i] = { ...alerts[i], capture: cap };
@@ -118,7 +149,7 @@ export async function submitStingray(key: string): Promise<{ ok: boolean; error?
   const a = state.alerts.find((x) => x.key === key);
   if (!a?.capture?.ready) return { ok: false, error: 'no capture ready' };
   const r = await submitStingrayCapture(a.capture.dir ?? '', stingraySubmissionNote(a));
-  if (r.ok) publish(state.alerts.map((x) => (x.key === key ? { ...x, capture: { ...x.capture!, submitted: true } } : x)));
+  if (r.ok) publish(state.alerts.map((x) => (x.key === key ? { ...x, capture: { ...x.capture!, submitted: true, deferred: false, prompt: false } } : x)));
   return r;
 }
 
