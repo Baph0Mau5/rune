@@ -1,5 +1,5 @@
 // SIGINT section: everything past wardrives found, on one map (heat map, routes, Wi-Fi, Bluetooth,
-// Sub-GHz, LoRa, ADS-B), each layer switchable, with a search for one signal and every sighting of it.
+// Sub-GHz, LoRa, ADS-B, cells and the estimated cell towers), each layer switchable, with a search for one signal and every sighting of it.
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { Body, Cell, Col, Heading, HudButton, Leader, Panel, Screen } from '../hudkit';
@@ -12,6 +12,7 @@ import { getOsint, KIND_COLOR, KIND_LABEL, KINDS, Kind, Layers, loadOsint, osint
 import { coords, deviceName, mac } from '../privacy';
 import { logDir } from '../logroot';
 import { MergePanel } from './merge';
+import { useTowersShown } from '../cells/towers';
 
 export function useOsint(): OsintState {
   const [s, setS] = useState(getOsint());
@@ -39,6 +40,7 @@ function Toolbar({ s }: { s: OsintState }) {
   const [q, setQ] = useState(s.query);
   const timer = useRef<any>(null);
   const onChange = (x: string) => { setQ(x); clearTimeout(timer.current); timer.current = setTimeout(() => search(x), 250); };
+  const [towersOn, toggleTowers, towerCount] = useTowersShown('sigint');
   const layer = (k: keyof Layers, label: string, color: string, count?: number) =>
     <Chip key={k} label={label} color={color} on={s.layers[k]} count={count != null ? n(count) : undefined} onPress={() => { toggleLayer(k); if (s.query) setTimeout(() => search(getOsint().query), 0); }} />;
   return (
@@ -47,9 +49,10 @@ function Toolbar({ s }: { s: OsintState }) {
         {layer('heat', 'Heat map', '#ff2040')}
         {layer('routes', 'Routes', '#ffffff', s.data?.routes.length)}
         {KINDS.map((k) => layer(k, KIND_LABEL[k], KIND_COLOR[k], s.counts[k]))}
+        <Chip label="Towers (est.)" color="#ff8a1f" on={towersOn} count={n(towerCount)} onPress={toggleTowers} />
       </View>
       <View style={v.searchRow}>
-        <TextInput value={q} onChangeText={onChange} placeholder="Search a signal: MAC / BSSID, SSID, Sub-GHz protocol or ID, LoRa node"
+        <TextInput value={q} onChangeText={onChange} placeholder="Search a signal: MAC / BSSID, SSID, Sub-GHz protocol or ID, LoRa node, cell PCI or ID"
           placeholderTextColor={t.mute} style={[v.search, { color: t.fg, borderColor: s.query ? t.acc : accA(0.35) }]} />
         {q ? <HudButton label="Clear" onPress={() => { onChange(''); search(''); select(null); }} /> : null}
       </View>
@@ -173,14 +176,14 @@ export function OsintSourcesView() {
   useEffect(() => { if (!d && !s.loading) loadOsint(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const groups = useMemo(() => {
     const g: Record<string, { files: number; rows: number }> = {};
-    for (const x of d?.sources ?? []) { const k = x.label.split(' ')[0] === 'master' ? 'Master log' : x.label.startsWith('Rune drive') ? 'Rune drive logs' : x.label.startsWith('Sub-GHz') ? 'Sub-GHz logs' : x.label.startsWith('track') ? 'Tracks (routes)' : x.label.startsWith('ADS-B') ? 'ADS-B log' : 'LoRa nodes'; g[k] = { files: (g[k]?.files ?? 0) + 1, rows: (g[k]?.rows ?? 0) + x.rows }; }
+    for (const x of d?.sources ?? []) { const k = x.label.split(' ')[0] === 'master' ? 'Master log' : x.label.startsWith('Rune drive') ? 'Rune drive logs' : x.label.startsWith('Sub-GHz') ? 'Sub-GHz logs' : x.label.startsWith('track') ? 'Tracks (routes)' : x.label.startsWith('ADS-B') ? 'ADS-B log' : x.label.startsWith('cells') ? 'Cell logs' : 'LoRa nodes'; g[k] = { files: (g[k]?.files ?? 0) + 1, rows: (g[k]?.rows ?? 0) + x.rows }; }
     return g;
   }, [d]);
   return (
     <Screen>
       <Panel>
         <Heading>SOURCES</Heading>
-        <Body small>The map is built from the master log of past wardrives (and its rows still waiting to upload), Rune's own drive logs that are not merged yet, the Sub-GHz logs (Rune's and the ones pulled off Flippers), saved tracks, and LoRa nodes this computer's radio heard. Aircraft come from the ADS-B log (adsb.csv beside the master log) that War Rig &gt; ADS-B writes. Routes are the saved tracks plus the path the logged rows trace in time order.</Body>
+        <Body small>The map is built from the master log of past wardrives (and its rows still waiting to upload), Rune's own drive logs that are not merged yet, the Sub-GHz logs (Rune's and the ones pulled off Flippers), saved tracks, and LoRa nodes this computer's radio heard. Aircraft come from the ADS-B log (adsb.csv beside the master log) that War Rig &gt; ADS-B writes. Cells come from Rune's cell logs (Documents/Rune/cells); the tower marks are estimates worked out from where each cell was heard and how strongly. Routes are the saved tracks plus the path the logged rows trace in time order.</Body>
         <Leader label="Master log" value={d?.master ?? (s.loading ? 'reading…' : 'not found')} />
         <Leader label="Read" value={d ? when(d.loadedAt) : '—'} />
         {Object.entries(groups).map(([k, x]) => <Leader key={k} label={k} value={`${n(x.rows)} rows · ${x.files} file${x.files === 1 ? '' : 's'}`} />)}

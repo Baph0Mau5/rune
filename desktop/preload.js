@@ -62,6 +62,7 @@ contextBridge.exposeInMainWorld('runeDesktop', {
   mergeDiscard(staging) { return ipcRenderer.invoke('merge-discard', String(staging)); },
   // SIGINT: every past wardrive log as columns (desktop/osint.js).
   osintLoad() { return ipcRenderer.invoke('osint-load'); },
+  cellsHistory() { return ipcRenderer.invoke('cells-history'); },
   // Streets: street tiles (Overpass / Geofabrik regions), coverage and route planning (desktop/streets.js).
   streetsStatus() { return ipcRenderer.invoke('streets-status'); },
   streetsCatalog() { return ipcRenderer.invoke('streets-catalog'); },

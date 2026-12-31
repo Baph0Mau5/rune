@@ -14,6 +14,7 @@ import { noteCapture } from '../map/captures';
 import { addCapturePoint } from '../drive/track';
 import { noteCell } from '../devices/runs';
 import { PartedLog } from '../boards/logparts';
+import { noteTowerSample } from './towers';
 
 export type CellSighting = {
   at: number; from: string; mhz: number; band: number; earfcn: number; pci: number; duplex: string; prb: number;
@@ -35,6 +36,7 @@ const files = (): { cellsAppend(n: string, t: string): Promise<string>; cellsUpl
 
 let state: CellState = { recent: [], total: 0, unique: 0, operators: {}, file: null };
 const seen = new Set<string>();
+const mapped = new Set<string>();   // cells with a dot on Drive > Live already
 const listeners = new Set<(s: CellState) => void>();
 const notify = () => listeners.forEach((l) => l(state));
 export const getCells = () => state;
@@ -129,13 +131,25 @@ export function addCell(address: string, from: string, j: any, fix: (Fix & { fro
   notify();
   // This run's tally (the post-drive breakdown), with or without a position.
   noteCell(address, { key, op, band: c.band, mhz: c.mhz, snr: c.snr, hasPos: c.lat != null && c.lon != null });
-  // Drive > Live map: a dot where each cell was first heard.
-  if (fresh && c.lat != null && c.lon != null) addCapturePoint({ lat: c.lat, lon: c.lon, kind: 'cell', label: `${op || 'LTE'} PCI ${c.pci} · ${c.mhz.toFixed(1)} MHz` });
+  // Drive > Live map: a dot where each cell was first heard with a position. (Not its first sighting: a
+  // board that starts streaming before there is a fix would never get a dot.)
+  if (!mapped.has(key) && c.lat != null && c.lon != null) { mapped.add(key); addCapturePoint({ lat: c.lat, lon: c.lon, kind: 'cell', label: `${op || 'LTE'} PCI ${c.pci} · ${c.mhz.toFixed(1)} MHz` }); }
   // The Map tab: one point per cell, where this board heard it strongest (Rune's fix when the board has none).
   noteCapture({ src: address, srcName: from, kind: 'cell', id: key, label: `${op || 'LTE'} PCI ${c.pci}`,
     detail: `band ${c.band} · ${c.mhz.toFixed(1)} MHz${c.ci != null ? ` · cell ${c.ci}` : ''} · SNR ${c.snr.toFixed(1)} dB`,
     rssi: c.sig, lat: own ? c.lat : undefined, lon: own ? c.lon : undefined });
   wigleRow(c, op);
+  // The tower estimates (cells/towers.ts): the same ID the logs give it when they are read back.
+  if (okPos(c.lat, c.lon)) {
+    const full = c.mcc != null && c.mnc != null && !!c.mcc && !!c.tac && !!c.ci;
+    const plmn = full ? `${String(c.mcc).padStart(3, '0')}${String(c.mnc).padStart(c.mncd ?? (c.mcc! >= 310 && c.mcc! <= 316 ? 3 : 2), '0')}` : '';
+    noteTowerSample({
+      id: full ? `${plmn}_${c.tac}_${c.ci}` : `${c.mhz.toFixed(1)}MHz_PCI${c.pci}`,
+      name: `LTE${plmn ? ` ${plmn.slice(0, 3)}/${plmn.slice(3)}` : ''} PCI ${c.pci}`,
+      detail: [`band ${c.band}`, `${c.mhz.toFixed(1)} MHz`, `EARFCN ${c.earfcn}`, full ? `TAC ${c.tac} · cell ${c.ci}` : '', `by ${from}`].filter(Boolean).join(' · '),
+      lat: c.lat!, lon: c.lon!, sig: c.sig, t: Math.floor(c.at / 1000) * 1000,
+    });
+  }
   const p = (v?: number, d = 6) => (v == null ? '' : v.toFixed(d));
   append([utc(new Date(c.at)), p(c.lat), p(c.lon), p(c.alt, 1), csv(c.posFrom), 'lte', c.mhz.toFixed(1), c.band, c.earfcn, c.pci, c.duplex,
     c.prb, c.mcc ?? '', c.mnc ?? '', c.tac ?? '', c.ci ?? '', c.sig.toFixed(1), c.snr.toFixed(1), csv(from)].join(',') + '\n');

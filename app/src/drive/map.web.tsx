@@ -15,6 +15,7 @@ import { BoardLoraNode, NET_LABEL, subscribeBoardLora } from '../lora/boards';
 import { PLAN_COLOR, subscribeStreets } from '../streets/store';
 import { subscribeAlerts } from '../alerts/store';
 import { MapHidden, usePrivacy } from '../privacy';
+import { addTowerLayer } from '../map/towers.web';
 import { textTip } from '../maptext';
 import { accA } from '../ui';
 
@@ -59,6 +60,7 @@ function LiveMapInner({ height = 460, fill = false, bare = false }: { height?: n
     node.classList.add('rune-map');
     const map = L.map(node, { zoomControl: true, attributionControl: true, preferCanvas: true }).setView([20, 0], 2);
     addBase(map);
+    const offTowers = addTowerLayer(map, 'drive');   // the estimated cell towers, with a switch in the corner
     // The route planned in Drive > Streets, under the track, when "show on the Live map" is on.
     const planShadow = L.polyline([], { color: '#000', weight: 8, opacity: 0.5, interactive: false }).addTo(map);
     const planLine = L.polyline([], { color: PLAN_COLOR, weight: 4, opacity: 0.95, dashArray: '10 6', interactive: false }).addTo(map);
@@ -177,7 +179,7 @@ function LiveMapInner({ height = 460, fill = false, bare = false }: { height?: n
     });
     const ro = new ResizeObserver(() => map.invalidateSize());
     ro.observe(node);
-    return () => { unsub(); unsubAdsb(); unsubLora(); unsubPlan(); unsubAlerts(); ro.disconnect(); map.remove(); };
+    return () => { offTowers(); unsub(); unsubAdsb(); unsubLora(); unsubPlan(); unsubAlerts(); ro.disconnect(); map.remove(); };
   }, []);
 
   // The map centres on the next position update (every 2 s).

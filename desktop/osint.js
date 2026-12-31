@@ -10,13 +10,17 @@
 //   LoRa: nodes with a position in LoRa Tunnel's status file (data_dir/rune-status.json), where it runs.
 //   ADS-B: <master-log>/adsb.csv (desktop/adsb.js writes every row there and to a session file in
 //     Documents/Rune/adsb/); the session files only when no master log is found, so no row counts twice.
+//   Cells: Rune's cell logs, Documents/Rune/cells/*.csv and the copies handed over from other machines in
+//     its subfolders (not upload/: the same rows again as WiGLE CSV). WiGLE CSV rows of Type LTE/GSM/WCDMA/NR
+//     (cells merged into the master log) count as cells too; a row in both counts once.
 // Master log location: $RUNE_MASTER_LOG (a folder), else the first of ~/Work/sigil/master-log,
 // ~/Documents/Rune/master-log and the SIGIL drive's Sigil/master-log that has a master.csv.
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
 
-const KIND = { wifi: 0, ble: 1, subghz: 2, lora: 3, adsb: 4 };
+const KIND = { wifi: 0, ble: 1, subghz: 2, lora: 3, adsb: 4, cell: 5 };
+const CELL_TYPES = new Set(['LTE', 'GSM', 'WCDMA', 'NR', 'CDMA']);
 const ROUTE_GAP_MS = 5 * 60 * 1000;   // a new route after this long without a row
 const ROUTE_JUMP_M = 3000;            // ... or a jump this far (two boards' GPS disagreeing, a new drive)
 const ROUTE_STEP_M = 25;              // keep a route point at most every 25 m
@@ -61,7 +65,7 @@ const readText = (f) => fs.readFileSync(f).toString('utf8'); // bad bytes in SSI
 const csvFiles = (dir) => { try { return fs.readdirSync(dir).filter((n) => n.endsWith('.csv')).sort().map((n) => path.join(dir, n)); } catch { return []; } };
 
 // WiGLE CSV (master log, pending-upload, Rune's drive logs). Returns rows read; adds the route it implies.
-function readWigle(file, srcIdx, cols, routes, timed) {
+function readWigle(file, srcIdx, cols, routes, timed, cellSeen) {
   const lines = readText(file).split(/\r?\n/);
   let hdr = -1;
   for (let i = 0; i < Math.min(lines.length, 3); i++) if (lines[i].startsWith('MAC,')) { hdr = i; break; }
@@ -79,6 +83,19 @@ function readWigle(file, srcIdx, cols, routes, timed) {
     const type = String(f[iType] || '').toUpperCase();
     const ble = type === 'BLE' || type === 'BT';
     const t = utcMs(f[iT]);
+    if (CELL_TYPES.has(type)) {
+      // A cell tower as WiGLE writes it: MAC = <MCC><MNC>_<TAC>_<cell id>, Channel = the EARFCN.
+      const id = String(f[iMac] || '');
+      if (cellSeen && !cellSeen.has(`${id}|${t}`)) {
+        cellSeen.add(`${id}|${t}`);
+        const [plmn = '', tac = '', ci = ''] = id.split('_');
+        cols.push(KIND.cell, lat, lon, t, Number(f[iRssi]) || 0, srcIdx, id, `${type} ${plmnText(plmn)}`.trim(),
+          [f[iCh] ? `EARFCN ${f[iCh]}` : '', tac ? `TAC ${tac}` : '', ci ? `cell ${ci}` : ''].filter(Boolean).join(' · '));
+        if (t) trail.push([t, lat, lon]);
+        n++;
+      }
+      continue;
+    }
     cols.push(ble ? KIND.ble : KIND.wifi, lat, lon, t, Number(f[iRssi]) || 0, srcIdx, String(f[iMac] || '').toUpperCase(), f[iSsid] || '',
       ble ? `${type}` : `${f[iAuth] || ''} ch${f[iCh] || ''}`);
     if (t) trail.push([t, lat, lon]);
@@ -159,6 +176,41 @@ function readLoraCsv(file, srcIdx, cols) {
   return n;
 }
 
+// "310260" -> "310/260": North American MNCs have three digits, most others two.
+const plmnText = (s) => (/^\d{5,6}$/.test(s) ? `${s.slice(0, 3)}/${s.slice(3)}` : s);
+const mncText = (mcc, mnc) => String(mnc).padStart(mcc >= 310 && mcc <= 316 ? 3 : 2, '0');
+
+// Rune's cell logs (app/src/cells/store.ts): one row per sighting. A cell that gave its SIB1 has its
+// full identity and gets the same ID as its WiGLE row (<MCC><MNC>_<TAC>_<cell id>), so the two count
+// once; without one it is its frequency and PCI. Only rows with a position.
+function readCells(file, srcIdx, cols, cellSeen) {
+  const lines = readText(file).split(/\r?\n/);
+  if (!lines[0] || !lines[0].startsWith('time_utc,')) return 0;
+  const h = splitCsv(lines[0]); const at = (n) => h.indexOf(n);
+  const iT = at('time_utc'), iLat = at('lat'), iLon = at('lon'), iRat = at('rat'), iMhz = at('mhz'), iBand = at('band'), iE = at('earfcn'),
+    iPci = at('pci'), iMcc = at('mcc'), iMnc = at('mnc'), iTac = at('tac'), iCi = at('cell_id'), iSig = at('signal_db_rel'), iSrc = at('source');
+  let n = 0;
+  for (let i = 1; i < lines.length; i++) {
+    if (!lines[i]) continue;
+    const f = splitCsv(lines[i]);
+    const lat = Number(f[iLat]), lon = Number(f[iLon]);
+    if (!f[iLat] || !okPos(lat, lon)) continue;
+    const t = utcMs(f[iT]);
+    const rat = String(f[iRat] || 'lte').toUpperCase();
+    const mcc = Number(f[iMcc]), full = f[iMcc] && f[iMnc] !== '' && f[iTac] && f[iCi];
+    const plmn = full ? `${String(mcc).padStart(3, '0')}${mncText(mcc, f[iMnc])}` : '';
+    const id = full ? `${plmn}_${f[iTac]}_${f[iCi]}` : `${Number(f[iMhz]).toFixed(1)}MHz_PCI${f[iPci]}`;
+    // The same row in a copy handed over from another machine counts once.
+    if (cellSeen.has(`${id}|${t}`)) continue;
+    cellSeen.add(`${id}|${t}`);
+    cols.push(KIND.cell, lat, lon, t, Math.round(Number(f[iSig]) || 0), srcIdx, id,
+      `${rat}${plmn ? ` ${plmnText(plmn)}` : ''} PCI ${f[iPci]}`,
+      [`band ${f[iBand]}`, `${f[iMhz]} MHz`, `EARFCN ${f[iE]}`, full ? `TAC ${f[iTac]} · cell ${f[iCi]}` : '', f[iSrc] ? `by ${f[iSrc]}` : ''].filter(Boolean).join(' · '));
+    n++;
+  }
+  return n;
+}
+
 // ADS-B log rows (desktop/adsb.js): one per aircraft position, every 30 s or 300 m.
 function readAdsb(file, srcIdx, cols) {
   const lines = readText(file).split(/\r?\n/);
@@ -222,16 +274,23 @@ function load(documents) {
     subghz: [...csvFiles(path.join(runeDir, 'subghz')), ...(() => { try { return fs.readdirSync(path.join(runeDir, 'subghz', 'flipper')).flatMap((d) => csvFiles(path.join(runeDir, 'subghz', 'flipper', d))); } catch { return []; } })()],
     tracks: csvFiles(path.join(runeDir, 'tracks')),
     lora: csvFiles(path.join(runeDir, 'lora')),
+    cells: [...csvFiles(path.join(runeDir, 'cells')), ...(() => { try { return fs.readdirSync(path.join(runeDir, 'cells'), { withFileTypes: true }).filter((d) => d.isDirectory() && d.name !== 'upload').flatMap((d) => csvFiles(path.join(runeDir, 'cells', d.name))); } catch { return []; } })()],
     adsb: master && fs.existsSync(path.join(master, 'adsb.csv')) ? [path.join(master, 'adsb.csv')] : master ? [] : csvFiles(path.join(runeDir, 'adsb')),
   };
-  const all = [...files.master, ...files.drives, ...files.subghz, ...files.tracks, ...files.adsb, ...files.lora];
+  const all = [...files.master, ...files.drives, ...files.subghz, ...files.tracks, ...files.adsb, ...files.lora, ...files.cells];
   const key = all.map((f) => { try { const s = fs.statSync(f); return `${f}:${s.size}:${s.mtimeMs}`; } catch { return f; } }).join('|');
   if (cache && cache.key === key) return cache.data;
 
   const cols = new Cols(), routes = [], sources = [], timed = [];
   const src = (label, file) => { sources.push({ label, file, rows: 0 }); return sources.length - 1; };
-  for (const f of files.master) { const i = src(path.basename(f) === 'master.csv' ? 'master log' : `master log (pending upload) ${path.basename(f)}`, f); sources[i].rows = readWigle(f, i, cols, routes, timed); }
-  for (const f of files.drives) { const i = src(`Rune drive ${path.basename(f)}`, f); sources[i].rows = readWigle(f, i, cols, routes, timed); }
+  const cellSeen = new Set();
+  for (const f of files.master) { const i = src(path.basename(f) === 'master.csv' ? 'master log' : `master log (pending upload) ${path.basename(f)}`, f); sources[i].rows = readWigle(f, i, cols, routes, timed, cellSeen); }
+  for (const f of files.drives) { const i = src(`Rune drive ${path.basename(f)}`, f); sources[i].rows = readWigle(f, i, cols, routes, timed, cellSeen); }
+  for (const f of files.cells) {
+    const i = src(`cells ${path.relative(path.join(runeDir, 'cells'), f)}`, f);
+    // A handed-over copy may be the WiGLE CSV version (the upload copy): its cell rows count all the same.
+    sources[i].rows = readText(f).startsWith('WigleWifi') ? readWigle(f, i, cols, routes, timed, cellSeen) : readCells(f, i, cols, cellSeen);
+  }
   for (const f of files.subghz) { const i = src(`Sub-GHz ${path.relative(path.join(runeDir, 'subghz'), f)}`, f); sources[i].rows = readSubGhz(f, i, cols); }
   for (const f of files.adsb) { const i = src(`ADS-B ${path.basename(f)}`, f); sources[i].rows = readAdsb(f, i, cols); }
   for (const f of files.tracks) { const i = src(`track ${path.basename(f)}`, f); sources[i].rows = readTrack(f, routes, timed); }
@@ -255,6 +314,18 @@ function setup({ ipcMain, allowed, documents }) {
   ipcMain.handle('osint-load', (e) => {
     if (!allowed(e)) throw new Error('not allowed');
     return load(documents);
+  });
+  // Only the cell sightings (the tower estimates on every map, app/src/cells/towers.ts): small, unlike the whole load.
+  ipcMain.handle('cells-history', (e) => {
+    if (!allowed(e)) throw new Error('not allowed');
+    const d = load(documents);
+    const out = { id: [], name: [], extra: [], lat: [], lon: [], t: [], rssi: [] };
+    for (let i = 0; i < d.kind.length; i++) {
+      if (d.kind[i] !== KIND.cell) continue;
+      out.id.push(d.id[i]); out.name.push(d.name[i]); out.extra.push(d.extra[i]);
+      out.lat.push(d.lat[i]); out.lon.push(d.lon[i]); out.t.push(d.t[i]); out.rssi.push(d.rssi[i]);
+    }
+    return out;
   });
 }
 

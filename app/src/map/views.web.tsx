@@ -16,6 +16,8 @@ import { addWatch, removeWatch, watchKey } from '../alerts/store';
 import { useAlerts } from '../alerts/views';
 import { MapHidden, deviceName, mac, usePrivacy } from '../privacy';
 import { textTip } from '../maptext';
+import { addTowerLayer } from './towers.web';
+import { useTowersShown } from '../cells/towers';
 
 function useCaptures(): CaptureState {
   const [s, setS] = useState(getCaptures());
@@ -60,6 +62,7 @@ function BigMapInner({ caps, filter, fitKey, onPick }: { caps: CaptureState; fil
     const me = L.circleMarker([0, 0], { radius: 7, color: '#000', weight: 2, fillColor: '#ffffff', fillOpacity: 1 });
     layerRef.current = L.layerGroup().addTo(map);
     mapRef.current = map;
+    const offTowers = addTowerLayer(map, 'map', { control: false });   // its switch is in the bar under the map
     const unsub = subscribeTrack((s) => {
       line.setRoute(s.track.map((p) => [p.lat, p.lon] as [number, number]));
       if (s.fix) {
@@ -70,7 +73,7 @@ function BigMapInner({ caps, filter, fitKey, onPick }: { caps: CaptureState; fil
     });
     const ro = new ResizeObserver(() => map.invalidateSize());
     ro.observe(node);
-    return () => { unsub(); ro.disconnect(); map.remove(); mapRef.current = null; marks.current.clear(); };
+    return () => { offTowers(); unsub(); ro.disconnect(); map.remove(); mapRef.current = null; marks.current.clear(); };
   }, []);
 
   // Draw what passes the filter: add new points, move ones heard stronger elsewhere, drop hidden ones.
@@ -121,6 +124,7 @@ export function MapTab() {
   const [fitKey, setFitKey] = useState(0);
   const [picked, setPicked] = useState<string | null>(null);
   const alerts = useAlerts();
+  const [towersOn, toggleTowers, towerCount] = useTowersShown('map');
   const pc = picked ? caps.caps.find((c) => c.key === picked) : undefined;
   const filter = useMemo(() => ({ hidden, kinds }), [hidden, kinds]);
   const shownCount = caps.caps.filter((c) => visible(c, filter)).length;
@@ -146,12 +150,13 @@ export function MapTab() {
           {ALL.map((k) => (
             <HudButton key={k} primary={kinds.has(k)} label={KIND_LABEL[k]} onPress={() => kindToggle(k)} />
           ))}
+          <HudButton primary={towersOn} label={`Towers ${towerCount}`} onPress={toggleTowers} />
           <HudButton label="Fit" onPress={() => setFitKey((n) => n + 1)} />
           <HudButton label="Clear" onPress={() => clearCaptures()} />
           <Text style={[v.mono, { color: t.mute, flexShrink: 1 }]} numberOfLines={2}>
             {`${shownCount.toLocaleString()} of ${caps.caps.length.toLocaleString()} on the map · `}
             {ALL.map((k) => <Text key={k} style={{ color: KIND_COLOR[k] }}>{`${KIND_LABEL[k]} `}</Text>)}
-            · each point is where that device heard it strongest
+            · each point is where that device heard it strongest; a tower mark is where that cell's tower probably is
           </Text>
         </View>
       </View>
