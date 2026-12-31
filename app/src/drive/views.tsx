@@ -1,5 +1,5 @@
 // Drive section: everything a drive captures, from every connected radio, plus the live map.
-import { isScopeBoard } from '../boards/scope';
+import { isCellBoard, isHvnt3rBoard, isScopeBoard } from '../boards/scope';
 import React, { useEffect, useRef, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { Body, Heading, HudButton, Panel } from '../hudkit';
@@ -153,7 +153,7 @@ function ScopeProgress({ live }: { live: BoardLive[] }) {
     </View>
   );
 }
-const scopes = (live: BoardLive[]) => live.filter(isScopeBoard).length;
+const scopes = (live: BoardLive[]) => live.filter(isCellBoard).length;
 const subRow = (t: ReturnType<typeof useTheme>) => (f: SubGhzFind) => (
   <Text style={[v.line, { color: f.kind === 'tpms' || f.kind === 'weather' ? t.fg : t.mute }]} numberOfLines={1}>
     {f.mhz.toFixed(2)} {f.kind.toUpperCase()} {f.proto} {f.id}  <Text style={{ color: t.mute }}>{f.rssi} dBm · {ago(f.at)}</Text>
@@ -309,7 +309,7 @@ export function DriveLive() {
       chip('BT', (sum('ble') + cap.bleSeen).toLocaleString(), running.length > 0 || cap.ble.running),
       chip('SUB-GHZ', finds.toLocaleString(), scanning.length > 0 || cap.sdr.running),
       chip('LORA', loraOnAny ? String(loraN) : '—', loraOnAny),
-      ...(scopes(live) || cellSt.unique ? [chip('CELLS', cellSt.unique.toLocaleString(), live.some((b) => isScopeBoard(b) && b.run))] : []),
+      ...(scopes(live) || cellSt.unique ? [chip('CELLS', cellSt.unique.toLocaleString(), live.some((b) => isScopeBoard(b) ? b.run : isHvnt3rBoard(b)))] : []),
       chip('ADS-B', adsbOn ? String(ad.aircraft.length) : '—', adsbOn),
       chip('GPS', fix ? `${fix.from}${fixBoard?.gps ? ` · ${fixBoard.gps.sats} sats` : ''}` : 'no fix', !!fix),
     ];
@@ -331,7 +331,7 @@ export function DriveLive() {
           <Tile label="BLUETOOTH" value={(sum('ble') + cap.bleSeen).toLocaleString()} sub={[cap.ble.running ? `this PC: ${cap.bleSeen.toLocaleString()} seen, ${cap.bleLogged.toLocaleString()} logged` : cap.ble.off ? 'this PC: scanning off' : null, radios.length ? `${rate('ble').toLocaleString()}/min from boards` : null].filter(Boolean).join(' · ') || 'no board'} on={running.length > 0 || cap.ble.running} />
           <Tile label="SUB-GHZ" value={finds.toLocaleString()} sub={[cap.sdr.running ? `RTL-SDR: ${cap.sdr.finds} decodes` : null, flippers.length ? `${scanning.length}/${flippers.length} Flippers` : null, g.counts.tpms ? `${g.counts.tpms} TPMS` : null].filter(Boolean).join(' · ') || (pcRadios ? 'RTL-SDR: stopped' : 'no Flipper')} on={scanning.length > 0 || cap.sdr.running} />
           <Tile label="LORA" value={loraOnAny ? String(loraN) : '—'} sub={[loraBoards(bl).length ? `${loraBoards(bl).length} board${loraBoards(bl).length === 1 ? '' : 's'} · ${bl.recent.length} packets` : null, loraLive(lora) ? `this PC: ${lora.status!.profile?.label ?? ''}` : null].filter(Boolean).join(' · ') || (lora.installed ? 'stopped' : 'no LoRa board')} on={loraOnAny} />
-          {scopes(live) || cellSt.unique ? <Tile label="CELLS" value={cellSt.unique.toLocaleString()} sub={`${cellSt.total.toLocaleString()} sightings${Object.keys(cellSt.operators).length ? ` · ${Object.keys(cellSt.operators).length} operators` : ''}`} on={live.some((b) => isScopeBoard(b) && b.run)} /> : null}
+          {scopes(live) || cellSt.unique ? <Tile label="CELLS" value={cellSt.unique.toLocaleString()} sub={`${cellSt.total.toLocaleString()} sightings${Object.keys(cellSt.operators).length ? ` · ${Object.keys(cellSt.operators).length} operators` : ''}`} on={live.some((b) => isScopeBoard(b) ? b.run : isHvnt3rBoard(b))} /> : null}
           <Tile label="GPS" value={fix ? coords(fix.lat, fix.lon) : 'no fix'} sub={fix ? `from ${fix.from}${fixBoard?.gps ? ` · ${fixBoard.gps.sats} sats · ${speed(fixBoard.gps.spd)}` : (l.local && fix.from === LOCAL_GPS_NAME ? `${l.local.used != null ? ` · ${l.local.used} sats` : ''}${l.local.speed != null ? ` · ${speed(l.local.speed)}` : ''}` : '')}` : l.local?.status === 'ok' ? `searching${l.local.used != null ? ` · ${l.local.used}/${l.local.seen ?? 0} sats` : ''}` : 'needs this computer\'s GPS or a board with GPS'} on={!!fix} />
         </View>
       </Panel>

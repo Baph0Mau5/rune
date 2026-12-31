@@ -60,6 +60,7 @@ import { ChannelsView } from './channels/views';
 import { UpdatesView } from './settings/updates';
 import { onGoTo } from './nav';
 import { AlertListView, AlertToasts } from './alerts/views';
+import { StingrayToasts, StingrayView, useStingrays } from './hvnt3r/views';
 import { GpsWarning } from './map/gpswarn';
 import { startAlerts } from './alerts/store';
 import { getUnits, useUnits } from './units';
@@ -116,12 +117,13 @@ export const SECTIONS: Section[] = [
     { id: 'lora', label: 'LoRa', text: 'LoRa boards and their presets, every Meshtastic, MeshCore and LoRaWAN node they hear (with position, on the Drive map), and this computer\'s LoRa radio.' },
     { id: 'channels', label: 'Channels', text: 'Split the Wi-Fi channels between connected boards by the bands each one has (or set a board\'s list by hand), and each LoRa board\'s region and preset.' },
   ] },
-  { id: 'osint', tab: 'SIGINT', line: 'Heat map · trends · routes · suspicious devices · Avicide · alerts · uploads · mesh · spectrum · Wi-Fi · Bluetooth · Sub-GHz · LoRa · ADS-B', text: 'Everything past wardrives found, on one map.', pages: [
+  { id: 'osint', tab: 'SIGINT', line: 'Heat map · trends · routes · suspicious devices · Avicide · alerts · Stingray · uploads · mesh · spectrum · Wi-Fi · Bluetooth · Sub-GHz · LoRa · ADS-B', text: 'Everything past wardrives found, on one map.', pages: [
     { id: 'overview', label: 'Map', text: 'The master log of past wardrives on a map: heat map, driven routes, access points, Bluetooth, Sub-GHz, LoRa nodes and ADS-B, each switchable, and a search for one signal.' },
     { id: 'trends', label: 'Trends', text: 'Patterns across past drives that are easy to miss: devices that moved with you (trackers, or your own gear: mark it as yours), devices that travel together, access points that move, regulars, surveillance gear seen again, and strong new signals at your base.' },
     { id: 'suspicious', label: 'Suspicious', text: 'Devices in past drives that match known surveillance gear and attack tools: Flock and ALPR cameras, body cams, ShotSpotter, drones, Pineapples, Flippers, skimmer modules. On the map, and one click from the alert list.' },
     { id: 'avicide', label: 'Avicide', text: 'Drive to every suspected Flock and ALPR camera, one at a time: confirm each with a photo from your phone, or flag it as a false flag.' },
     { id: 'alerts', label: 'Alert list', text: 'Devices that pop up an alert when a drive picks them up again, with their signal and a rough direction.' },
+    { id: 'stingray', label: 'Stingray', text: 'Sigil-Hvnt3r on an Orbic hotspot: its link, the cell it is on, and its alerts for suspected fake base stations (IMSI catchers).' },
     { id: 'sources', label: 'Sources', text: 'Which logs the map is built from, and reading them again.' },
     { id: 'uploads', label: 'Uploads', text: 'Every log not yet on WiGLE, WDGWars, WarDrift or your own endpoints, sent from here; your WDGWars gang and your WarDrift character, armor and team.' },
     { id: 'mesh', label: 'Mesh', text: 'Meshtastic and MeshCore channel messages through this computer\'s LoRa radio: read and send on each channel, add channels (private keys or MeshCore hashtags), share or remove them, and your node\'s name. Transmit stays off until you turn it on.' },
@@ -359,7 +361,7 @@ function LinkView() {
 const WORK: Partial<Record<SectionId, Record<string, React.ComponentType | undefined>>> = {
   flasher: { flash: FlashView, ota: OtaView, backups: BackupsView, releases: ReleasesView, other: OtherFirmwareView },
   drive: { live: DriveLive, devices: DevicesView, history: RunsView, streets: StreetsView },
-  osint: { overview: OsintView, trends: TrendsView, suspicious: SuspiciousView, avicide: AvicideView, alerts: AlertListView, sources: OsintSourcesView, uploads: UploadsView, mesh: MeshView, spectrum: SpectrumView },
+  osint: { overview: OsintView, trends: TrendsView, suspicious: SuspiciousView, avicide: AvicideView, alerts: AlertListView, stingray: StingrayView, sources: OsintSourcesView, uploads: UploadsView, mesh: MeshView, spectrum: SpectrumView },
   map: { overview: MapTab },
   profile: { overview: ProfileOverview, stats: ProfileStats, levels: ProfileLevels, unlocks: ProfileUnlocks },
   settings: { updates: UpdatesView, keys: ApiKeysView, units: UnitsView, theme: ThemeView, sound: SoundView, privacy: PrivacyView, storage: StorageView, uploads: UploadSettingsView, exit: ExitView },
@@ -421,6 +423,7 @@ export function Hud() {
   const [homeSel, setHomeSel] = useState(0);
   const runs = useRuns();
   const alerts = useAlerts();
+  const stingrays = useStingrays();
   useEffect(() => onGoTo((s, p) => { setSec(s as SectionId); setPage(p); setHidden(false); setHome(false); }), []);
 
   const section = SECTIONS.find((s) => s.id === sec) ?? SECTIONS[0];
@@ -557,6 +560,8 @@ export function Hud() {
   if (driving) homeTags.drive = { text: 'LIVE', tone: 'lime' };
   if (live.some((b) => b.kind === 'biscuit' && b.bnodes?.role === 'manager')) homeTags.rig = { text: 'NODES', tone: 'violet' };
   if (alerts.live.length) homeTags.osint = { text: `${alerts.live.length} ALERT${alerts.live.length === 1 ? '' : 'S'}`, tone: 'alert' };
+  const newStingrays = stingrays.alerts.filter((a) => !a.dismissed).length;
+  if (newStingrays) homeTags.osint = { text: `${newStingrays} STINGRAY${newStingrays === 1 ? '' : 'S'}`, tone: 'alert' };
   const Work = WORK[sec]?.[current.id];
   // Every page with its own view gets the whole centre on a desktop window and fits it: no page
   // scrolling, its panels are windows that scroll inside (hudkit Screen). Overviews keep the info panel.
@@ -781,6 +786,7 @@ export function Hud() {
           {({ hovered }: any) => <Icon name="gear" color={hovered ? t.acc : t.fg} size={20} />}
         </Pressable>
       </View>
+      <PageGuard quiet><StingrayToasts /></PageGuard>
       <PageGuard quiet><AlertToasts onMap={() => { setSec('drive'); setPage('live'); setHidden(false); }} /></PageGuard>
       {booting ? null : <PageGuard quiet><GpsWarning /></PageGuard>}
       {booting ? null : <PageGuard quiet><LevelUp /></PageGuard>}

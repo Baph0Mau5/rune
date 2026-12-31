@@ -1,6 +1,6 @@
 // War Rig > Channels: which Wi-Fi channels each connected board hops (split so boards don't all
 // listen to the same ones), and each LoRa board's region and preset.
-import { isScopeBoard } from '../boards/scope';
+import { isCellBoard } from '../boards/scope';
 import React, { useEffect, useMemo, useState } from 'react';
 import { StyleSheet, Text, TextInput, View } from 'react-native';
 import { Body, Col, Heading, HudButton, Leader, Panel, Screen, Tag } from '../hudkit';
@@ -19,7 +19,7 @@ const saveManual = (m: Record<string, string>) => { try { localStorage.setItem(K
 
 /** Boards that scan Wi-Fi themselves (not Biscuits, Dragon detectors, or LoRa-only boards). */
 function wifiBoards(boards: BoardLive[]) {
-  return boards.filter((b) => b.status === 'connected' && b.info && !isScopeBoard(b) && (b.kind === 'sigil' || b.kind === 'usb' || b.kind === 'flipper')
+  return boards.filter((b) => b.status === 'connected' && b.info && !isCellBoard(b) && (b.kind === 'sigil' || b.kind === 'usb' || b.kind === 'flipper')
     && b.info.wardrive !== false && !/heltec/i.test(b.info.board));
 }
 const inCluster = (b: BoardLive) => { const r = b.cluster?.role ?? b.info?.role; return r === 'core' || r === 'node'; };

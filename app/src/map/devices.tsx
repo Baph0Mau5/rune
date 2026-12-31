@@ -1,7 +1,7 @@
 // Map tab, right side: every capture device (connected boards, Flippers, this computer, its RTL-SDR,
 // and anything that captured earlier this session), whether it is shown on the map, what it has
 // captured, and its settings: the same controls as its own page, in one place.
-import { isScopeBoard } from '../boards/scope';
+import { isCellBoard, isHvnt3rBoard } from '../boards/scope';
 import React from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Body, HudButton, Leader, Tag } from '../hudkit';
@@ -84,7 +84,7 @@ function SigilSettings({ b }: { b: BoardLive }) {
 
 // sigil-scope: start/stop and which region's LTE bands the drive sweeps. Auto: every band until a cell's
 // country code says where the board is, then that region's. Picking a region skips bands that would be empty.
-export const isScope = isScopeBoard;
+export const isScope = isCellBoard;
 function ScopeSettings({ b }: { b: BoardLive }) {
   const r = b.region;
   const pick = (v: string) => sendTo(b.address, JSON.stringify({ cmd: 'region', v }));
@@ -118,6 +118,22 @@ function ScopeSettings({ b }: { b: BoardLive }) {
       {b.info?.scope ? <Leader label="Board" value={`Sub-GHz ${b.info.scope.radio} · crystal ${st?.xtal ?? b.info.scope.xtal} · log ${b.info.scope.log}`} /> : null}
       {b.gps ? <Leader label="GPS" value={b.gps.fix > 0 ? `${b.gps.sats} sats` : 'searching'} /> : null}
       <Body mute small>The region is saved on the board. Auto picks it from the first cell's country code and adds a neighbour's near a border.</Body>
+    </View>
+  );
+}
+
+// Sigil-Hvnt3r: nothing to start or tune (it logs what its modem hears); its recent cells and where its alerts are.
+function Hvnt3rSettings({ b }: { b: BoardLive }) {
+  const cells = useCells();
+  const mine = cells.recent.filter((c) => c.from === b.name).slice(0, 5);
+  return (
+    <View style={{ gap: 6 }}>
+      {mine.length ? mine.map((c, i) => (
+        <Text key={i} style={[v.mono, { opacity: 0.85 }]} numberOfLines={1}>
+          {`b${c.band}  EARFCN ${c.earfcn}  PCI ${c.pci}  ${operatorOf(c) || 'no SIB1'}  ${c.sig.toFixed(0)} dBm${c.lat == null ? '  no position' : ''}`}
+        </Text>)) : <Body mute small>No cells from this device yet.</Body>}
+      <Leader label="Position" value="Rune sends it your best GPS fix every 5 s" />
+      <Body mute small>Stingray alerts from it pop up over every page and are listed in SIGINT {'>'} Stingray.</Body>
     </View>
   );
 }
@@ -191,7 +207,7 @@ export function DeviceRow({ d, caps, shown, open, onToggle, onSolo, onOpen }: {
       {open ? (
         <View style={{ gap: 8, paddingTop: 4 }}>
           {d.kind === 'sigil' && d.board ? <SigilSettings b={d.board} /> : null}
-          {d.kind === 'scope' && d.board ? <ScopeSettings b={d.board} /> : null}
+          {d.kind === 'scope' && d.board ? (isHvnt3rBoard(d.board) ? <Hvnt3rSettings b={d.board} /> : <ScopeSettings b={d.board} />) : null}
           {(d.kind === 'sigil' || d.kind === 'lora') && lora.stats[d.src] ? <BoardCard st={lora.stats[d.src]} /> : null}
           {d.kind === 'lora' && !lora.stats[d.src] ? <Body mute small>Waiting for the board's LoRa settings…</Body> : null}
           {d.kind === 'flipper' && d.board ? <FlipperSettings b={d.board} /> : null}
