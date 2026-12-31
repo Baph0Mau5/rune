@@ -21,6 +21,7 @@ const WHERE: Record<string, string> = {
   wdgwars: 'On wdgwars.pl, your profile page: make a key just for Rune, so it can be revoked on its own.',
   wardrift: 'On wardrift.net, your account settings: the key starts with wdk_.',
   dronemapper: 'From DroneMapper by Ekomsaviour: its API key, and the upload URL it gives you.',
+  opencellid: 'Optional, not an upload. On opencellid.org, register for a free key: Rune then looks up where the towers of the cells you hear really are, instead of estimating. Each lookup tells OpenCelliD a cell you heard.',
   github: 'Optional. Updates work without it; a token only lifts GitHub\'s hourly limit on update checks. A fine-grained token with public repositories, read-only, is plenty.',
 };
 const SENDS: Record<string, string> = { 'wigle-csv': 'Wi-Fi + Bluetooth (WiGLE CSV)', 'adsb-json': 'ADS-B aircraft (JSON)' };

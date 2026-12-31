@@ -1,9 +1,9 @@
 // SIGINT data: every past wardrive's sightings (desktop/osint.js reads the master log and Rune's other
 // logs), the layer toggles, and the signal search. Columns stay typed arrays: ~200k points.
-export const KINDS = ['wifi', 'ble', 'subghz', 'lora', 'adsb'] as const;
+export const KINDS = ['wifi', 'ble', 'subghz', 'lora', 'adsb', 'cell'] as const;
 export type Kind = (typeof KINDS)[number];
-export const KIND_LABEL: Record<Kind, string> = { wifi: 'Wi-Fi', ble: 'Bluetooth', subghz: 'Sub-GHz', lora: 'LoRa', adsb: 'ADS-B' };
-export const KIND_COLOR: Record<Kind, string> = { wifi: '#C8FF2E', ble: '#00e5ff', subghz: '#ff246e', lora: '#ffb020', adsb: '#b18cff' };
+export const KIND_LABEL: Record<Kind, string> = { wifi: 'Wi-Fi', ble: 'Bluetooth', subghz: 'Sub-GHz', lora: 'LoRa', adsb: 'ADS-B', cell: 'Cells' };
+export const KIND_COLOR: Record<Kind, string> = { wifi: '#C8FF2E', ble: '#00e5ff', subghz: '#ff246e', lora: '#ffb020', adsb: '#b18cff', cell: '#ff8a1f' };
 
 export type OsintData = {
   master: string | null; loadedAt: number;
@@ -25,11 +25,11 @@ export type OsintState = {
 
 const MAX_MATCHES = 500;
 const files = (): { osintLoad(): Promise<OsintData> } | undefined => (typeof window !== 'undefined' ? (window as any).runeDesktop : undefined);
-const zero = (): Record<Kind, number> => ({ wifi: 0, ble: 0, subghz: 0, lora: 0, adsb: 0 });
+const zero = (): Record<Kind, number> => ({ wifi: 0, ble: 0, subghz: 0, lora: 0, adsb: 0, cell: 0 });
 
 let state: OsintState = {
   data: null, loading: false, query: '', matches: [], matchTotal: 0, selected: null, counts: zero(),
-  layers: { heat: true, routes: true, wifi: true, ble: true, subghz: true, lora: true, adsb: true },
+  layers: { heat: true, routes: true, wifi: true, ble: true, subghz: true, lora: true, adsb: true, cell: true },
 };
 const listeners = new Set<(s: OsintState) => void>();
 const set = (p: Partial<OsintState>) => { state = { ...state, ...p }; listeners.forEach((l) => l(state)); };
@@ -55,7 +55,7 @@ export async function loadOsint() {
 export const toggleLayer = (k: keyof Layers) => set({ layers: { ...state.layers, [k]: !state.layers[k] } });
 export const select = (i: number | null) => set({ selected: i });
 
-/** Search a signal: a MAC / BSSID (or part of one), an SSID, a Sub-GHz protocol or ID, a LoRa node name. */
+/** Search a signal: a MAC / BSSID (or part of one), an SSID, a Sub-GHz protocol or ID, a LoRa node name, a cell (PCI, cell ID, operator code). */
 export function search(q: string) {
   const d = state.data;
   const query = q.trim();

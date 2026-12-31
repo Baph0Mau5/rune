@@ -1,0 +1,106 @@
+// Sigil-Hvnt3r: the Stingray pop-up over every page, and SIGINT > Stingray (the devices and their alerts).
+import React, { useEffect, useState } from 'react';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Body, Heading, HudButton, Leader, Panel, Screen } from '../hudkit';
+import { MONO, MONO_BOLD, MONO_MED, useTheme } from '../ui';
+import { useLink } from '../boards/views';
+import { isHvnt3rBoard } from '../boards/scope';
+import { useCells } from '../cells/views';
+import { Severity, Stingray, StingrayState, clearStingrays, dismissAllStingrays, dismissStingray, getStingrays, subscribeStingrays } from './store';
+
+export function useStingrays(): StingrayState {
+  const [s, setS] = useState(getStingrays());
+  useEffect(() => subscribeStingrays(setS), []);
+  return s;
+}
+
+const TONE: Record<Severity, string> = { High: '#ff2d3c', Medium: '#ffb020', Low: '#ffd84a' };
+const ago = (t: number) => { const s = Math.max(0, Math.round((Date.now() - t) / 1000)); return s < 60 ? `${s} s ago` : s < 3600 ? `${Math.floor(s / 60)} min ago` : s < 86400 ? `${Math.floor(s / 3600)} h ago` : new Date(t).toLocaleDateString(); };
+const where = (a: Stingray) => (a.lat != null && a.lon != null ? `${a.lat.toFixed(5)}, ${a.lon.toFixed(5)}${a.posFrom ? ` (${a.posFrom})` : ''}` : 'no position');
+
+function Toast({ a }: { a: Stingray }) {
+  const t = useTheme();
+  const tone = TONE[a.severity];
+  return (
+    <View style={[x.toast, { borderColor: tone }]} accessibilityRole="alert">
+      <View style={[x.head, { backgroundColor: tone }]}>
+        <Text style={x.headText}>STINGRAY? · {a.severity.toUpperCase()}</Text>
+        <Pressable onPress={() => dismissStingray(a.key)} accessibilityRole="button" accessibilityLabel="Dismiss"><Text style={x.headText}>✕</Text></Pressable>
+      </View>
+      <View style={{ padding: 12, gap: 6 }}>
+        <Text style={[x.msg, { color: t.fg }]}>{a.msg}</Text>
+        {a.cell ? <Text style={[x.small, { color: t.fg }]}>{a.cell}</Text> : null}
+        <Text style={[x.small, { color: t.mute }]}>{where(a)}</Text>
+        <Text style={[x.small, { color: t.mute }]}>{a.deviceName} · {ago(a.at)}</Text>
+        <Text style={[x.small, { color: t.mute }]}>A flag, not proof: Rayhunter's analyzers saw something a fake base station would do. Note where you are; its recording on the device has the details.</Text>
+        <View style={{ flexDirection: 'row', gap: 8 }}><HudButton label="Dismiss" onPress={() => dismissStingray(a.key)} /></View>
+      </View>
+    </View>
+  );
+}
+
+/** Over every page: the newest two Stingray alerts not dismissed. */
+export function StingrayToasts() {
+  const s = useStingrays();
+  const shown = s.alerts.filter((a) => !a.dismissed).slice(0, 2);
+  if (!shown.length) return null;
+  return <View style={x.stack} pointerEvents="box-none">{shown.map((a) => <Toast key={a.key} a={a} />)}</View>;
+}
+
+/** SIGINT > Stingray. */
+export function StingrayView() {
+  const t = useTheme();
+  const s = useStingrays();
+  const link = useLink();
+  const cells = useCells();
+  const devices = Object.values(link.boards).filter(isHvnt3rBoard);
+  const open = s.alerts.filter((a) => !a.dismissed).length;
+  return (
+    <Screen>
+      <Panel style={{ gap: 8 }}>
+        <Heading>{`SIGIL-HVNT3R · ${devices.filter((b) => b.status === 'connected').length} CONNECTED`}</Heading>
+        <Body small>An Orbic RC400L running Sigil-Hvnt3r logs the LTE cells its modem hears and watches for fake base stations. Plug it in by USB-C (or join its Wi-Fi) and Rune finds it by itself: its cells join the drive's cell log and map, Rune sends it your GPS position, and its Stingray alerts pop up here.</Body>
+        {devices.length === 0 ? <Body mute>No Sigil-Hvnt3r found. It answers at 192.168.1.1:8080 once its USB tethering or Wi-Fi is up.</Body> : devices.map((b) => {
+          const last = cells.recent.find((c) => c.from === b.name);
+          return (
+            <View key={b.address} style={[x.row, { borderColor: b.status === 'connected' ? t.acc : t.line }]}>
+              <Text style={[x.lineText, { color: t.fg }]}>{b.name}</Text>
+              <Leader label="Link" value={b.status === 'connected' ? `connected${b.connectedAt ? ` ${ago(b.connectedAt)}` : ''}` : b.status} />
+              <Leader label="Firmware" value={b.info?.fw ?? '?'} />
+              {last ? <Leader label="Last cell" value={`B${last.band} EARFCN ${last.earfcn} PCI ${last.pci} · ${last.sig.toFixed(0)} dBm · ${ago(last.at)}`} /> : <Leader label="Last cell" value="none yet" />}
+            </View>
+          );
+        })}
+      </Panel>
+      <Panel style={{ gap: 8 }}>
+        <Heading>{`STINGRAY ALERTS · ${s.alerts.length}${open ? ` · ${open} NEW` : ''}`}</Heading>
+        <View style={{ flexDirection: 'row', gap: 8 }}>
+          <HudButton label="Dismiss all" disabled={!open} onPress={dismissAllStingrays} />
+          <HudButton danger label="Clear list" disabled={!s.alerts.length} onPress={clearStingrays} />
+        </View>
+        {s.alerts.length === 0 ? <Body mute>No alerts. The device's analyzers are watching.</Body> : s.alerts.map((a) => (
+          <View key={a.key} style={[x.row, { borderColor: a.dismissed ? t.line : TONE[a.severity] }]}>
+            <Text style={[x.tag, { color: TONE[a.severity] }]}>{a.severity.toUpperCase()} · {new Date(a.at).toLocaleString()}</Text>
+            <Text style={[x.lineText, { color: t.fg }]}>{a.msg}</Text>
+            {a.cell ? <Text style={[x.small, { color: t.fg }]}>{a.cell}</Text> : null}
+            <Text style={[x.small, { color: t.mute }]}>{where(a)} · {a.deviceName}</Text>
+            {!a.dismissed ? <View style={{ flexDirection: 'row' }}><HudButton label="Dismiss" onPress={() => dismissStingray(a.key)} /></View> : null}
+          </View>
+        ))}
+        <Body mute small>Alerts are kept on this computer (the last 200). Alerts the device raised while Rune was not connected arrive when it connects, already dismissed.</Body>
+      </Panel>
+    </Screen>
+  );
+}
+
+const x = StyleSheet.create({
+  stack: { position: 'absolute', top: 86, left: 18, width: 360, gap: 10, zIndex: 1001 },
+  toast: { borderWidth: 2, backgroundColor: 'rgba(8,8,11,0.97)', shadowColor: '#000', shadowOpacity: 0.6, shadowRadius: 12 },
+  head: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingHorizontal: 12, paddingVertical: 5 },
+  headText: { fontFamily: MONO_BOLD, fontSize: 12, letterSpacing: 1, color: '#000' },
+  msg: { fontFamily: MONO_MED, fontSize: 15, lineHeight: 20 },
+  small: { fontFamily: MONO, fontSize: 12, lineHeight: 17 },
+  row: { borderWidth: 1, padding: 8, gap: 4, backgroundColor: 'rgba(0,0,0,0.3)' },
+  tag: { fontFamily: MONO_MED, fontSize: 11, letterSpacing: 0.8 },
+  lineText: { fontFamily: MONO_MED, fontSize: 14 },
+});

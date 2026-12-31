@@ -15,6 +15,7 @@ import { noteAp } from '../drive/feed';
 import { dropLoraBoard, getBoardLora, onBoardLoraLine } from '../lora/boards';
 import { noteCapture } from '../map/captures';
 import { addCell } from '../cells/store';
+import { addStingray } from '../hvnt3r/store';
 export type { BoardLive, FoundBoard, LinkState, LinkStatus, LocalGps } from './types';
 
 type Bridge = {
@@ -135,6 +136,18 @@ setInterval(() => {
 }, 15000);
 
 /** Listen to the desktop bridge and reconnect boards used last time. Safe to call more than once. */
+// Sigil-Hvnt3r has no GPS: every few seconds it gets Rune's best fix (desktop/hvnt3r.js posts it to the
+// device), so its own CSV and recordings carry positions too. Only a fresh fix, never one it gave itself.
+const HVNT3R_GPS_MS = 5000;
+function feedHvnt3r() {
+  const now = Date.now();
+  const list = Object.values(state.boards).filter((b) => b.status === 'connected' && String(b.info?.fw ?? '').startsWith('sigil-hvnt3r/'));
+  if (!list.length) return;
+  const f = bestFix(now);
+  if (!f || !Number.isFinite(f.lat) || !Number.isFinite(f.lon)) return;
+  for (const b of list) if (f.from !== b.name) bridge()?.send(b.address, `gps ${f.lat.toFixed(6)} ${f.lon.toFixed(6)}`).catch(() => {});
+}
+
 export function startLink() {
   const b = bridge();
   if (!b || started) return;
@@ -142,6 +155,7 @@ export function startLink() {
   const g = gpsdBridge();
   if (g) { g.onEvent((local) => set({ local })); g.get().then((local) => { if (local) set({ local }); }).catch(() => {}); }
   b.onEvent(onEvent);
+  setInterval(feedHvnt3r, HVNT3R_GPS_MS);
   (b as any).runeLink?.().then((link: any) => set({ runeLink: link })).catch(() => {});
   // Names first, so remembered boards show their own name before they connect.
   // Parked boards (a BFFB on a Flipper) are not auto-connected: show their cards as off.
@@ -405,6 +419,8 @@ function onLine(address: string, raw: string) {
       // sigil-scope (an S3 that scans cell towers only) is "Scope-": told apart from a sigil-sense S3 at a glance.
       const brand = String(j.fw ?? '').startsWith('umbravox/') ? 'UMBRAVOX' : String(j.fw ?? '').startsWith('sigil-scope/') ? 'Scope' : 'Sigil';
       if (brand === 'UMBRAVOX' && claimTimeSend(address)) { const utc = Math.floor(Date.now() / 1000); noteTimeSent(address, utc); sendTo(address, `time ${utc}`).catch(() => {}); }
+      // Sigil-Hvnt3r (desktop/hvnt3r.js): an Orbic over its USB tethering or Wi-Fi, which the info line says.
+      if (String(j.fw ?? '').startsWith('sigil-hvnt3r/')) { p.name = `Hvnt3r via ${j.hvnt3r?.via === 'Wi-Fi' ? 'Wi-Fi' : 'USB'}`; break; }
       p.name = b.kind === 'dragon' ? `Dragon Detector ${j.id}` : b.kind === 'flipper' ? `${brand}-${j.id} via Flipper` : b.kind === 'usb' ? `${brand}-${j.id} via USB` : `${brand}-${j.id}`;
       break;
     }
@@ -427,6 +443,8 @@ function onLine(address: string, raw: string) {
     case 'region': p.region = { ...j, list: Array.isArray(j.list) ? j.list : b.region?.list }; break;
     // sigil-scope: an LTE cell. A board without GPS sends no position: Rune's own best fix stands in.
     case 'cell': addCell(address, b.name, j, okBoardPos(j) ? null : bestFix(now)); patch(address, { heardAt: now }); return;
+    // Sigil-Hvnt3r: a suspected fake base station (hvnt3r/store.ts pops it up and keeps it).
+    case 'stingray': addStingray(address, b.name, j, bestFix(now)); break;
     // Per-AP lines: boards on USB send every one (Bluetooth boards only after "stream on").
     // Streamed lines skip the board's state entirely: at 20-80 a second, a patch per line would
     // re-render the page for nothing (stat lines keep heardAt fresh).

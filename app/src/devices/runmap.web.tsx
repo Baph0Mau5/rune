@@ -14,9 +14,11 @@ import { CapKind, KIND_COLOR, KIND_LABEL } from '../map/captures';
 import { loadRunData } from './runs';
 import type { Run, RunCapture } from './runs';
 import { MapHidden, usePrivacy } from '../privacy';
+import { addTowerLayer, TOWER_COLOR } from '../map/towers.web';
+import { useTowersShown } from '../cells/towers';
 import { textTip } from '../maptext';
 
-const KINDS: CapKind[] = ['wifi', 'ble', 'subghz', 'lora'];
+const KINDS: CapKind[] = ['wifi', 'ble', 'subghz', 'lora', 'cell'];
 const ROUTE = '#C8FF2E';   // the mosaic's one-pass colour
 
 let styled = false;
@@ -38,6 +40,7 @@ function RunMapInner({ run, fill }: { run: Run; fill?: boolean }) {
   const [route, setRoute] = useState<number[] | null>(run.route ?? null);
   const [from, setFrom] = useState<'run' | 'tracks' | null>(run.route?.length ? 'run' : null);
   const [off, setOff] = useState<Record<string, boolean>>({});
+  const [towersOn, toggleTowers, towerCount] = useTowersShown('run');
   const caps = useMemo(() => Object.values(run.captures ?? {}), [run]);
   const counts = useMemo(() => { const n: Record<string, number> = {}; for (const c of caps) n[c.k] = (n[c.k] ?? 0) + 1; return n; }, [caps]);
 
@@ -64,9 +67,10 @@ function RunMapInner({ run, fill }: { run: Run; fill?: boolean }) {
     const line = L.layerGroup().addTo(map);
     const dots = L.layerGroup().addTo(map);
     r.current = { map, canvas, line, dots, mosaic, fitted: null };
+    const offTowers = addTowerLayer(map, 'run', { control: false });   // its switch is in the chips above
     const ro = new ResizeObserver(() => map.invalidateSize());
     ro.observe(node);
-    return () => { ro.disconnect(); map.remove(); };
+    return () => { offTowers(); ro.disconnect(); map.remove(); };
   }, []);
 
   useEffect(() => {
@@ -104,6 +108,12 @@ function RunMapInner({ run, fill }: { run: Run; fill?: boolean }) {
             <Text style={[m.chipText, { color: off[k] ? t.mute : KIND_COLOR[k] }]}>{counts[k].toLocaleString()}</Text>
           </Pressable>
         ))}
+        <Pressable onPress={toggleTowers} accessibilityRole="switch" accessibilityState={{ checked: towersOn }}
+          style={[m.chip, { borderColor: towersOn ? TOWER_COLOR : 'rgba(255,255,255,0.15)' }]}>
+          <View style={[m.swatch, { backgroundColor: towersOn ? TOWER_COLOR : 'transparent', borderColor: TOWER_COLOR }]} />
+          <Text style={[m.chipText, { color: towersOn ? t.fg : t.mute }]}>Towers (est.)</Text>
+          <Text style={[m.chipText, { color: towersOn ? TOWER_COLOR : t.mute }]}>{towerCount.toLocaleString()}</Text>
+        </Pressable>
       </View>
       <View ref={el} style={[fill ? { flex: 1, minHeight: 200 } : { height: 320 }, { width: '100%', borderWidth: 2, borderColor: accA(0.35) }]} />
       {none ? <Body mute small>No GPS route was recorded for this run.</Body>

@@ -10,6 +10,7 @@ import { addBase } from '../map/base.web';
 import { Bbox, BUCKETS, Coverage, Plan, PLAN_COLOR } from './store';
 import { getTrack, subscribeTrack } from '../drive/track';
 import { MapHidden, usePrivacy } from '../privacy';
+import { addTowerLayer } from '../map/towers.web';
 import { accA } from '../ui';
 
 export type Picked = { i: number; name: string; last: number; cls: number } | null;
@@ -50,6 +51,7 @@ function StreetsMapInner(p: Props) {
     const map = L.map(node, { zoomControl: true, preferCanvas: true });
     const canvas = L.canvas({ padding: 0.3, tolerance: 6 });
     addBase(map);
+    const offTowers = addTowerLayer(map, 'streets');   // the estimated cell towers, with a switch in the corner
     const layers = BUCKETS.map(() => L.layerGroup().addTo(map));
     const sel = L.layerGroup().addTo(map);
     const planLayer = L.layerGroup().addTo(map);
@@ -96,7 +98,7 @@ function StreetsMapInner(p: Props) {
     const ro = new ResizeObserver(() => map.invalidateSize());
     ro.observe(node);
     setTimeout(report, 0);
-    return () => { offTrack(); ro.disconnect(); map.remove(); };
+    return () => { offTowers(); offTrack(); ro.disconnect(); map.remove(); };
   }, []);
 
   // Coverage: one multi-line per bucket.

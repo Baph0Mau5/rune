@@ -28,6 +28,7 @@ let DOCS = null;
 const docs = () => DOCS || app.getPath('documents');
 const mesh = require('./mesh');
 const keys = require('./keys');
+const celldb = require('./celldb');
 const profile = require('./profile');
 const uploads = require('./uploads');
 
@@ -587,6 +588,7 @@ async function createWindow() {
   osint.setup({ ipcMain, allowed: ownFrame, documents: docs() });
   streets.setup({ ipcMain, allowed: ownFrame, documents: docs(), shell, sendToPage: (m) => { if (!win.isDestroyed()) win.webContents.send('streets-event', m); } });
   keys.setup({ ipcMain, allowed: ownFrame, userData: app.getPath('userData') });
+  celldb.setup({ ipcMain, allowed: ownFrame, userData: app.getPath('userData'), keys });
   uploads.setup({ ipcMain, allowed: ownFrame, documents: docs(), userData: app.getPath('userData'), sendToPage: (m) => { if (!win.isDestroyed()) win.webContents.send('uploads-event', m); } });
   profile.setup({ ipcMain, allowed: ownFrame, documents: docs(), userData: app.getPath('userData') });
   // Avicide: photos from a phone through a hotspot (Rune Link dongle, else this computer's Wi-Fi).

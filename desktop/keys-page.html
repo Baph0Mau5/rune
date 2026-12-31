@@ -38,6 +38,7 @@ var W={wigle:'wigle.net > sign in > your Account page: the "API Name" and the "A
 wdgwars:'wdgwars.pl > sign in > your profile page: make a key just for Rune, so it can be revoked on its own.',
 wardrift:'wardrift.net > sign in > account settings: the key that starts with wdk_.',
 dronemapper:'From DroneMapper by Ekomsaviour: its API key. Set its upload URL in Rune, Settings > API Keys.',
+opencellid:'Optional, not an upload: opencellid.org > register for a free key. Rune looks up where the towers of the cells you hear really are.',
 github:'Optional: updates work without it. A token only lifts GitHub\'s hourly limit on update checks: github.com > Settings > Developer settings > Personal access tokens > Fine-grained tokens, public repositories, read-only.'};
 function say(t,ok){var m=$('msg');m.textContent=t;m.className=ok?'ok':'bad'}
 function el(tag,cls,text){var e=document.createElement(tag);if(cls)e.className=cls;if(text!=null)e.textContent=text;return e}

@@ -9,6 +9,7 @@ import { addBase } from '../map/base.web';
 import { subscribeTrack } from '../drive/track';
 import { AvicideState, CamRecord, placePin, subscribeAvicide, Target } from './store';
 import { MapHidden, usePrivacy } from '../privacy';
+import { addTowerLayer } from '../map/towers.web';
 import { textTip } from '../maptext';
 
 let styled = false;
@@ -41,6 +42,7 @@ function AvicideMapInner({ targets, records, height = 460, fill = false }: { tar
     node.classList.add('rune-map');
     const map = L.map(node, { zoomControl: true, preferCanvas: true }).setView([20, 0], 2);
     addBase(map);
+    const offTowers = addTowerLayer(map, 'avicide');   // the estimated cell towers, with a switch in the corner
     const ly = {
       all: L.layerGroup().addTo(map),
       shadow: L.polyline([], { color: '#000', weight: 9, opacity: 0.5, interactive: false }).addTo(map),
@@ -76,7 +78,7 @@ function AvicideMapInner({ targets, records, height = 460, fill = false }: { tar
       if (follow && lastKey) map.panTo([tr.fix.lat, tr.fix.lon], { animate: true });
     });
     const ro = new ResizeObserver(() => map.invalidateSize()); ro.observe(node);
-    return () => { unsubA(); unsubT(); ro.disconnect(); map.remove(); };
+    return () => { offTowers(); unsubA(); unsubT(); ro.disconnect(); map.remove(); };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   // The cameras.

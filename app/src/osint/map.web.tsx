@@ -10,6 +10,7 @@ import { addBase } from '../map/base.web';
 import { KIND_COLOR, KINDS, Layers, OsintData } from './store';
 import { MapHidden, usePrivacy } from '../privacy';
 import { accA } from '../ui';
+import { addTowerLayer } from '../map/towers.web';
 
 type Props = { data: OsintData | null; layers: Layers; matches: number[]; selected: number | null; sightings: number[]; onSelect: (i: number | null) => void };
 
@@ -92,6 +93,7 @@ function OsintMapInner(p: Props) {
     canvas.style.position = 'absolute';
     canvasRef.current = canvas;
     mapRef.current = map;
+    const offTowers = addTowerLayer(map, 'sigint', { control: false });   // its switch is in the layer row (views.tsx)
 
     let queued = false, settle: any = null;
     const redraw = () => { if (queued) return; queued = true; requestAnimationFrame(() => { queued = false; paint(); }); };
@@ -111,7 +113,7 @@ function OsintMapInner(p: Props) {
     });
     const ro = new ResizeObserver(() => { map.invalidateSize(); redraw(); });
     ro.observe(node);
-    return () => { ro.disconnect(); map.remove(); mapRef.current = null; };
+    return () => { offTowers(); ro.disconnect(); map.remove(); mapRef.current = null; };
   }, []);
 
   // Container position of point i at the current view.

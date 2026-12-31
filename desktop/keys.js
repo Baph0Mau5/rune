@@ -5,7 +5,7 @@
 // in this process read them with get().
 //
 // Built-in services: WiGLE (API name + API token), WDGWars, WarDrift, DroneMapper (by Ekomsaviour;
-// its endpoint URL is entered with the key). Custom endpoints (the "+" on the page): name, HTTPS URL,
+// its endpoint URL is entered with the key). OpenCelliD is not an upload: celldb.js looks up tower positions with it. Custom endpoints (the "+" on the page): name, HTTPS URL,
 // how the key is sent and what Rune sends there; those settings (not the key) are in
 // <userData>/endpoints.json.
 const { execFile, spawn } = require('child_process');
@@ -18,6 +18,7 @@ const SERVICES = {
   wdgwars: { name: 'WDGWars', fields: ['key'], site: 'https://wdgwars.pl', sends: 'Wi-Fi, Bluetooth and ADS-B' },
   wardrift: { name: 'WarDrift', fields: ['key'], site: 'https://wardrift.net', sends: 'Wi-Fi, Bluetooth and ADS-B' },
   dronemapper: { name: 'DroneMapper (by Ekomsaviour)', fields: ['key'], site: '', sends: 'set its endpoint below', url: true },
+  opencellid: { name: 'OpenCelliD (tower positions)', fields: ['key'], site: 'https://opencellid.org/register', sends: 'the cell IDs you hear, to look up where their towers are: off without a key (celldb.js)' },
   github: { name: 'GitHub (Rune updates)', fields: ['token'], site: 'https://github.com/settings/personal-access-tokens/new', sends: 'nothing: optional, Settings > Updates uses it to lift GitHub\'s hourly limit' },
 };
 let userData = '';
@@ -159,6 +160,11 @@ async function test(slot) {
     if (!t) return { ok: false, text: 'Set the token first.' };
     const r = await request('https://api.github.com/repos/Baph0Mau5/rune', { Authorization: `Bearer ${t}`, 'User-Agent': 'Rune', Accept: 'application/vnd.github+json' });
     return r.status === 200 ? { ok: true, text: 'Token works: it can read the Rune repo.' } : { ok: false, text: r.status === 401 ? 'GitHub refused the token.' : r.status === 404 ? 'The token works but cannot see the Rune repo: give it read access to Baph0Mau5/rune (Contents: read).' : `GitHub answered ${r.status || r.body}.` };
+  }
+  if (slot === 'opencellid') {
+    const k = await lookup('opencellid', 'key');
+    if (!k) return { ok: false, text: 'Set the key first.' };
+    return require('./celldb').testKey(k);
   }
   // WarDrift, DroneMapper and custom endpoints have no request that checks a key without uploading.
   const k = await lookup(slot, 'key');

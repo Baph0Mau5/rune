@@ -8,6 +8,7 @@
 const fs = require('fs');
 const { chipName } = require('./chips');
 const runelink = require('./runelink');
+const hvnt3r = require('./hvnt3r');
 const path = require('path');
 const { nodeLog } = require('./nodelog');
 const gl = require('./ghostlink');
@@ -483,10 +484,11 @@ function bleApi() { return api; }
 function setup({ ipcMain, allowed, sendToPage, userData, serial }) {
   send = sendToPage;
   prefsFile = path.join(userData, 'bluetooth.json');
+  hvnt3r.setup({ sendToPage });
   runelink.setup({ sendToPage, userData, remembered: wanted, onAttach: () => { handToLink().catch(() => {}); }, onDetach: () => { takeBackFromLink().catch(() => {}); } });
   const viaLink = () => runelink.active();
   api = {
-    sendLine: (a, line) => (isUsb(a) ? serial.write(a, line) : viaLink() ? runelink.write(addr(a), line) : write(addr(a), line)),
+    sendLine: (a, line) => (hvnt3r.isHvnt3r(a) ? hvnt3r.write(a, line) : isUsb(a) ? serial.write(a, line) : viaLink() ? runelink.write(addr(a), line) : write(addr(a), line)),
     otaWrite: (a, buf) => {
       if (isUsb(a)) return Promise.reject(new Error('Over USB, flash it with the Flasher instead.'));
       if (viaLink()) return runelink.writeOta(addr(a), buf);
@@ -503,11 +505,13 @@ function setup({ ipcMain, allowed, sendToPage, userData, serial }) {
   ipcMain.handle('ble-scan', guard((on) => (viaLink() ? runelink.scan(!!on) : scan(!!on))));
   ipcMain.handle('ble-list', guard(async () => { if (viaLink()) return runelink.listBoards(); if (WIN) return []; await init(); return listBoards(); }));
   ipcMain.handle('ble-connect', guard((a) => {
+    if (hvnt3r.isHvnt3r(a)) return hvnt3r.connect();
     if (isUsb(a)) return serial.connect(a);
     if (viaLink()) { remember(addr(a), true); return runelink.connect(addr(a)); }
     return connect(addr(a));
   }));
   ipcMain.handle('ble-disconnect', guard((a, forget) => {
+    if (hvnt3r.isHvnt3r(a)) return hvnt3r.disconnect();
     if (isUsb(a)) return serial.disconnect(a);
     if (forget) setParked(addr(a), false);
     if (viaLink()) { remember(addr(a), false); return runelink.disconnect(addr(a), !!forget); }
@@ -526,6 +530,7 @@ function setup({ ipcMain, allowed, sendToPage, userData, serial }) {
   }));
   ipcMain.handle('ble-send', guard((a, line) => {
     const l = String(line).replace(/[\r\n]/g, ' ');
+    if (hvnt3r.isHvnt3r(a)) return hvnt3r.write(String(a), l);
     if (isUsb(a)) return serial.write(a, l);
     return viaLink() ? runelink.write(addr(a), l) : write(addr(a), l);
   }));
@@ -545,6 +550,7 @@ function setup({ ipcMain, allowed, sendToPage, userData, serial }) {
   }));
   ipcMain.handle('ble-auto', guard(async () => {
     if (serial) serial.start();   // the page is up: start watching USB ports (and re-announce open ones)
+    hvnt3r.start();               // and look for a Sigil-Hvnt3r on the network (desktop/hvnt3r.js)
     if (viaLink()) { send({ type: 'runelink', link: runelink.info() }); return runelink.auto(); }
     if (WIN) return wanted();   // they connect when a Rune Link is plugged in (handToLink)
     await init();

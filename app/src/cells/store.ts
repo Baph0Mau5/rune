@@ -5,14 +5,16 @@
 // The signal is the board's relative level in dB, not dBm. Nothing here uploads anything.
 //
 // Uploads: sightings with a position and a full cell identity (MCC, MNC, TAC and cell id) are also written as
-// WiGLE CSV 1.6 to ~/Documents/Rune/cells/upload/, which SIGINT > Uploads sends to WiGLE and WDGWars (WarDrift takes
-// no cells). The rows read as WiGLE's own Android app writes them: MAC = <MCC><MNC>_<TAC>_<cell id>, AuthMode =
+// WiGLE CSV 1.6 to ~/Documents/Rune/cells/upload/, which SIGINT > Uploads sends to WiGLE, WDGWars and WarDrift. The rows read as WiGLE's own Android app writes them: MAC = <MCC><MNC>_<TAC>_<cell id>, AuthMode =
 // LTE;<MCC><MNC>, Channel = EARFCN, Type = LTE. RSSI is the board's relative level, as sigil-scope writes on its SD.
-// A cell is written at most once a minute, sooner when it is 5 dB stronger than the last row.
+// A cell is written at most once a minute, sooner when it is 5 dB stronger than the last row. Like the drive
+// log, the file is written in parts of under 39 MB (boards/logparts.ts).
 import type { Fix } from '../boards/drivelog';
 import { noteCapture } from '../map/captures';
 import { addCapturePoint } from '../drive/track';
 import { noteCell } from '../devices/runs';
+import { PartedLog } from '../boards/logparts';
+import { noteTowerSample } from './towers';
 
 export type CellSighting = {
   at: number; from: string; mhz: number; band: number; earfcn: number; pci: number; duplex: string; prb: number;
@@ -34,6 +36,7 @@ const files = (): { cellsAppend(n: string, t: string): Promise<string>; cellsUpl
 
 let state: CellState = { recent: [], total: 0, unique: 0, operators: {}, file: null };
 const seen = new Set<string>();
+const mapped = new Set<string>();   // cells with a dot on Drive > Live already
 const listeners = new Set<(s: CellState) => void>();
 const notify = () => listeners.forEach((l) => l(state));
 export const getCells = () => state;
@@ -70,7 +73,7 @@ function append(text: string) {
   flush();
 }
 // The upload copy (WiGLE CSV): its own file, started with the first sighting that qualifies.
-let upFile: string | null = null, upPending = '', upWriting = false;
+let up: PartedLog | null = null;
 const upLast = new Map<string, { at: number; sig: number }>();
 function wigleRow(c: CellSighting, op: string) {
   if (c.mcc == null || c.mnc == null || !c.mcc || !c.tac || !c.ci || !okPos(c.lat, c.lon)) return;
@@ -79,24 +82,23 @@ function wigleRow(c: CellSighting, op: string) {
   const prev = upLast.get(mac);
   if (prev && c.at - prev.at < REWRITE_MS && c.sig < prev.sig + REWRITE_DB) return;
   upLast.set(mac, { at: c.at, sig: c.sig });
-  if (!upFile) {
+  if (!up) {
     const d = new Date(c.at);
-    upFile = `rune_cells_${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}_${pad(d.getHours())}-${pad(d.getMinutes())}-${pad(d.getSeconds())}.csv`;
-    upPending = WIGLE_HEADER;
+    up = new PartedLog(`rune_cells_${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}_${pad(d.getHours())}-${pad(d.getMinutes())}-${pad(d.getSeconds())}.csv`,
+      WIGLE_HEADER, (name, text) => {
+        const f = files();
+        return f?.cellsUploadAppend ? f.cellsUploadAppend(name, text) : Promise.reject(new Error('no desktop'));
+      });
   }
   const rssi = Math.min(-1, Math.round(c.sig));
-  upPending += `${mac},${csv(OPERATORS[op] ?? '')},LTE;${id},${utc(new Date(c.at))},${c.earfcn >= 0 ? c.earfcn : ''},,${rssi},` +
-    `${c.lat!.toFixed(6)},${c.lon!.toFixed(6)},${c.alt != null ? c.alt.toFixed(1) : ''},,,,LTE\n`;
+  up.add(`${mac},${csv(OPERATORS[op] ?? '')},LTE;${id},${utc(new Date(c.at))},${c.earfcn >= 0 ? c.earfcn : ''},,${rssi},` +
+    `${c.lat!.toFixed(6)},${c.lon!.toFixed(6)},${c.alt != null ? c.alt.toFixed(1) : ''},,,,LTE\n`);
   upFlush();
 }
 async function upFlush() {
-  const f = files();
-  if (!f?.cellsUploadAppend || upWriting || !upPending || !upFile) return;
-  upWriting = true;
-  const chunk = upPending; upPending = '';
-  try { await f.cellsUploadAppend(upFile, chunk); }
-  catch { upPending = chunk + upPending; }
-  finally { upWriting = false; if (upPending) setTimeout(upFlush, 1000); }
+  if (!up?.pending) return;
+  try { await up.flush(); } catch { /* kept queued */ }
+  if (up?.pending) setTimeout(upFlush, 1000);   // rows queued while a write was going, or a failed write
 }
 
 async function flush() {
@@ -129,13 +131,26 @@ export function addCell(address: string, from: string, j: any, fix: (Fix & { fro
   notify();
   // This run's tally (the post-drive breakdown), with or without a position.
   noteCell(address, { key, op, band: c.band, mhz: c.mhz, snr: c.snr, hasPos: c.lat != null && c.lon != null });
-  // Drive > Live map: a dot where each cell was first heard.
-  if (fresh && c.lat != null && c.lon != null) addCapturePoint({ lat: c.lat, lon: c.lon, kind: 'cell', label: `${op || 'LTE'} PCI ${c.pci} · ${c.mhz.toFixed(1)} MHz` });
+  // Drive > Live map: a dot where each cell was first heard with a position. (Not its first sighting: a
+  // board that starts streaming before there is a fix would never get a dot.)
+  if (!mapped.has(key) && c.lat != null && c.lon != null) { mapped.add(key); addCapturePoint({ lat: c.lat, lon: c.lon, kind: 'cell', label: `${op || 'LTE'} PCI ${c.pci} · ${c.mhz.toFixed(1)} MHz` }); }
   // The Map tab: one point per cell, where this board heard it strongest (Rune's fix when the board has none).
   noteCapture({ src: address, srcName: from, kind: 'cell', id: key, label: `${op || 'LTE'} PCI ${c.pci}`,
     detail: `band ${c.band} · ${c.mhz.toFixed(1)} MHz${c.ci != null ? ` · cell ${c.ci}` : ''} · SNR ${c.snr.toFixed(1)} dB`,
     rssi: c.sig, lat: own ? c.lat : undefined, lon: own ? c.lon : undefined });
   wigleRow(c, op);
+  // The tower estimates (cells/towers.ts): the same ID the logs give it when they are read back. Without a
+  // position it only counts for an OpenCelliD lookup.
+  {
+    const full = c.mcc != null && c.mnc != null && !!c.mcc && !!c.tac && !!c.ci;
+    const plmn = full ? `${String(c.mcc).padStart(3, '0')}${String(c.mnc).padStart(c.mncd ?? (c.mcc! >= 310 && c.mcc! <= 316 ? 3 : 2), '0')}` : '';
+    if (full || okPos(c.lat, c.lon)) noteTowerSample({
+      id: full ? `${plmn}_${c.tac}_${c.ci}` : `${c.mhz.toFixed(1)}MHz_PCI${c.pci}`,
+      name: `LTE${plmn ? ` ${plmn.slice(0, 3)}/${plmn.slice(3)}` : ''} PCI ${c.pci}`,
+      detail: [`band ${c.band}`, `${c.mhz.toFixed(1)} MHz`, `EARFCN ${c.earfcn}`, full ? `TAC ${c.tac} · cell ${c.ci}` : '', `by ${from}`].filter(Boolean).join(' · '),
+      lat: okPos(c.lat, c.lon) ? c.lat! : NaN, lon: okPos(c.lat, c.lon) ? c.lon! : NaN, sig: c.sig, t: Math.floor(c.at / 1000) * 1000,
+    });
+  }
   const p = (v?: number, d = 6) => (v == null ? '' : v.toFixed(d));
   append([utc(new Date(c.at)), p(c.lat), p(c.lon), p(c.alt, 1), csv(c.posFrom), 'lte', c.mhz.toFixed(1), c.band, c.earfcn, c.pci, c.duplex,
     c.prb, c.mcc ?? '', c.mnc ?? '', c.tac ?? '', c.ci ?? '', c.sig.toFixed(1), c.snr.toFixed(1), csv(from)].join(',') + '\n');

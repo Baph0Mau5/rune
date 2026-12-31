@@ -200,7 +200,10 @@ async function updateSource() {
   try {
     set({ busy: 'Pulling' });
     const before = { app: await lockOf('app'), desktop: await lockOf('desktop') };
-    await run('git', ['-C', root, 'pull', '--ff-only', '--quiet'], { timeout: 120000 });
+    // --no-rebase: a git config of pull.rebase=true would otherwise turn this into a rebase, which
+    // refuses to run with any local edit ("cannot pull with rebase: You have unstaged changes").
+    // A fast-forward keeps local edits to files the update does not touch.
+    await run('git', ['-C', root, 'pull', '--no-rebase', '--ff-only', '--quiet'], { timeout: 120000 });
     for (const d of ['app', 'desktop']) {
       if ((await lockOf(d)) !== before[d]) { set({ busy: `Installing ${d} packages` }); await run('npm', ['ci', '--no-audit', '--no-fund'], { cwd: path.join(root, d) }); }
     }

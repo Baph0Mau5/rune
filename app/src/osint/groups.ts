@@ -8,5 +8,6 @@ export function sourceGroup(label: string): string {
   if (label.startsWith('LoRa')) return 'LoRa nodes';
   if (label.startsWith('UMBRAVOX track ')) return 'UMBRAVOX tracks (routes)';
   if (label.startsWith('UMBRAVOX ')) return 'UMBRAVOX handheld logs';
+  if (label.startsWith('cells ')) return 'Cell logs';
   return 'Other';
 }

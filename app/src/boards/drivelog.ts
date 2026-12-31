@@ -3,8 +3,10 @@
 // written as WiGLE CSV 1.6 to ~/Documents/Rune/drives. Same repeat rule as the boards
 // (logdedup.c, the Biscuit rule): a Wi-Fi BSSID at most twice per drive, the second time only
 // from 20 m or more away; a Bluetooth address once. Nothing here uploads anything.
+// A long drive is written in parts of under 39 MB (logparts.ts), so every part fits the upload caps.
 
 import { addCapturePoint } from '../drive/track';
+import { PartedLog } from './logparts';
 
 export type Fix = { lat: number; lon: number; alt: number };
 // mhz: the radio frequency when known (needed for 6 GHz, whose channel numbers overlap 2.4 GHz).
@@ -19,7 +21,7 @@ const files = (): { driveAppend(n: string, t: string): Promise<string>; openDriv
   (typeof window !== 'undefined' ? (window as any).runeDesktop : undefined);
 
 let drive: DriveInfo | null = null;
-let pending = '';
+let log: PartedLog | null = null;
 let seen = new Map<string, { n: number; lat: number; lon: number }>();
 const listeners = new Set<(d: DriveInfo | null) => void>();
 const notifyNow = () => listeners.forEach((l) => l(drive && { ...drive }));
@@ -42,13 +44,17 @@ export function beginDrive(owner = 'boards') {
   const file = `rune_${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}_${pad(d.getHours())}-${pad(d.getMinutes())}-${pad(d.getSeconds())}.csv`;
   drive = { file, rows: 0, started: d.getTime(), skipped: 0, noFix: 0 };
   seen = new Map();
-  pending = HEADER;
+  log = new PartedLog(file, HEADER, (name, text) => {
+    const f = files();
+    if (!f) return Promise.reject(new Error('no desktop'));
+    return f.driveAppend(name, text);
+  });
   notify();
 }
 export function endDrive(owner = 'boards') {
   owners.delete(owner);
   if (!drive || owners.size) return;
-  flush().finally(() => { drive = null; notifyNow(); });
+  flush().finally(() => { drive = null; log = null; notifyNow(); });
 }
 
 // Distance in metres (small-distance approximation is plenty for a 20 m rule).
@@ -69,9 +75,10 @@ export function logRow(r: Row, fix: Fix | null): 'logged' | 'repeat' | 'nofix' |
   if (prev && (r.ble || prev.n >= 2 || metres(prev, fix) < 20)) { drive.skipped++; return 'repeat'; }
   seen.set(key, { n: (prev?.n ?? 0) + 1, lat: fix.lat, lon: fix.lon });
   const t = utc(new Date());
-  pending += r.ble
+  log!.add(r.ble
     ? `${r.mac.toUpperCase()},${csv(r.name)},${r.classic ? '[BT]' : '[BLE]'},${t},0,,${r.rssi},${fix.lat.toFixed(6)},${fix.lon.toFixed(6)},${fix.alt.toFixed(1)},,,,${r.classic ? 'BT' : 'BLE'}\n`
-    : `${r.mac.toUpperCase()},${csv(r.name)},${r.auth},${t},${r.ch},${freq(r.ch, r.mhz)},${r.rssi},${fix.lat.toFixed(6)},${fix.lon.toFixed(6)},${fix.alt.toFixed(1)},,,,WIFI\n`;
+    : `${r.mac.toUpperCase()},${csv(r.name)},${r.auth},${t},${r.ch},${freq(r.ch, r.mhz)},${r.rssi},${fix.lat.toFixed(6)},${fix.lon.toFixed(6)},${fix.alt.toFixed(1)},,,,WIFI\n`);
+  drive.file = log!.file;
   drive.rows++;
   notify();
   addCapturePoint({ lat: fix.lat, lon: fix.lon, kind: r.ble ? 'ble' : 'wifi', label: r.name || r.mac.toUpperCase() });
@@ -79,10 +86,10 @@ export function logRow(r: Row, fix: Fix | null): 'logged' | 'repeat' | 'nofix' |
 }
 
 async function flush() {
-  const f = files();
-  if (!drive || !pending || !f) return;
-  const text = pending; pending = '';
-  try { drive.path = await f.driveAppend(drive.file, text); } catch { pending = text + pending; }
+  if (!drive || !log || !log.pending || !files()) return;
+  const l = log, d = drive;
+  try { await l.flush(); } catch { /* kept queued for the next flush */ }
+  if (l.path) d.path = l.path;
 }
 setInterval(() => { flush(); }, 2000);
 
