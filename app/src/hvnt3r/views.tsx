@@ -6,7 +6,8 @@ import { MONO, MONO_BOLD, MONO_MED, useTheme } from '../ui';
 import { useLink } from '../boards/views';
 import { isHvnt3rBoard } from '../boards/scope';
 import { useCells } from '../cells/views';
-import { Severity, Stingray, StingrayState, clearStingrays, dismissAllStingrays, dismissStingray, getStingrays, subscribeStingrays } from './store';
+import { IS_DESKTOP, notify, openStingrayFolder } from '../platform';
+import { Severity, Stingray, StingrayState, clearStingrays, dismissAllStingrays, dismissStingray, getStingrays, submitStingray, subscribeStingrays } from './store';
 
 export function useStingrays(): StingrayState {
   const [s, setS] = useState(getStingrays());
@@ -17,6 +18,37 @@ export function useStingrays(): StingrayState {
 const TONE: Record<Severity, string> = { High: '#ff2d3c', Medium: '#ffb020', Low: '#ffd84a' };
 const ago = (t: number) => { const s = Math.max(0, Math.round((Date.now() - t) / 1000)); return s < 60 ? `${s} s ago` : s < 3600 ? `${Math.floor(s / 60)} min ago` : s < 86400 ? `${Math.floor(s / 3600)} h ago` : new Date(t).toLocaleDateString(); };
 const where = (a: Stingray) => (a.lat != null && a.lon != null ? `${a.lat.toFixed(5)}, ${a.lon.toFixed(5)}${a.posFrom ? ` (${a.posFrom})` : ''}` : 'no position');
+
+// The one-tap EFF hand-off for an alert's capture. desktop/hvnt3r.js saves the Rayhunter ZIP the
+// moment the alert fires; this prepares the note and opens Signal to the EFF with it ready to send.
+function SubmitRow({ a }: { a: Stingray }) {
+  const t = useTheme();
+  const [busy, setBusy] = useState(false);
+  const cap = a.capture;
+  const go = async () => {
+    setBusy(true);
+    const r = await submitStingray(a.key);
+    setBusy(false);
+    if (!r.ok) notify('Could not prep the capture', r.error || 'Try again, or export it from the device web UI.');
+  };
+  if (!cap) return <Text style={[x.small, { color: t.mute }]}>Saving the capture from the device…</Text>;
+  if (!cap.ready) return (
+    <Text style={[x.small, { color: TONE.Medium }]}>Capture not saved ({cap.error}). Open 192.168.1.1:8080, download the recording, and send it to the EFF yourself.</Text>
+  );
+  return (
+    <View style={{ gap: 4 }}>
+      <Text style={[x.small, { color: cap.submitted ? t.acc : t.fg }]}>
+        {cap.submitted
+          ? 'Handed to Signal — attach capture.zip and send. (The ZIP has your location: send it only to the EFF.)'
+          : 'Capture ready. “Submit” opens Signal to the EFF with the details filled in and the note copied; attach capture.zip and tap send. The ZIP has your location — send it only to the EFF.'}
+      </Text>
+      <View style={{ flexDirection: 'row', gap: 8, flexWrap: 'wrap' }}>
+        <HudButton label={busy ? 'Opening…' : cap.submitted ? 'Submit again' : 'Submit to EFF via Signal'} disabled={busy} onPress={go} />
+        {IS_DESKTOP ? <HudButton label="Show capture" onPress={() => { openStingrayFolder(); }} /> : null}
+      </View>
+    </View>
+  );
+}
 
 function Toast({ a }: { a: Stingray }) {
   const t = useTheme();
@@ -33,6 +65,7 @@ function Toast({ a }: { a: Stingray }) {
         <Text style={[x.small, { color: t.mute }]}>{where(a)}</Text>
         <Text style={[x.small, { color: t.mute }]}>{a.deviceName} · {ago(a.at)}</Text>
         <Text style={[x.small, { color: t.mute }]}>A flag, not proof: Rayhunter's analyzers saw something a fake base station would do. Note where you are; its recording on the device has the details.</Text>
+        <SubmitRow a={a} />
         <View style={{ flexDirection: 'row', gap: 8 }}><HudButton label="Dismiss" onPress={() => dismissStingray(a.key)} /></View>
       </View>
     </View>
@@ -84,10 +117,11 @@ export function StingrayView() {
             <Text style={[x.lineText, { color: t.fg }]}>{a.msg}</Text>
             {a.cell ? <Text style={[x.small, { color: t.fg }]}>{a.cell}</Text> : null}
             <Text style={[x.small, { color: t.mute }]}>{where(a)} · {a.deviceName}</Text>
+            {a.capture || !a.dismissed ? <SubmitRow a={a} /> : null}
             {!a.dismissed ? <View style={{ flexDirection: 'row' }}><HudButton label="Dismiss" onPress={() => dismissStingray(a.key)} /></View> : null}
           </View>
         ))}
-        <Body mute small>Alerts are kept on this computer (the last 200). Alerts the device raised while Rune was not connected arrive when it connects, already dismissed.</Body>
+        <Body mute small>Each alert saves the device's current recording as a capture ZIP (the QMDL + PCAP + metadata the EFF asks for). “Submit to EFF via Signal” opens Signal to the EFF with the date, place, device and version filled in — attach the ZIP and send. Captures hold your location, so send them only to the EFF, never post them publicly. Alerts are kept on this computer (the last 200). Alerts the device raised while Rune was not connected arrive when it connects, already dismissed.</Body>
       </Panel>
     </Screen>
   );

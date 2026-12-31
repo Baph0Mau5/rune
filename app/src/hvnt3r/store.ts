@@ -6,16 +6,28 @@
 // Rune pops up each new one over every page (until dismissed) with where it was and the cell the
 // device was on, and keeps the last 200 in SIGINT > Stingray. The device sends its earlier alerts
 // again whenever its stream opens: those are kept but never pop up again.
+//
+// On each alert the device also saves its current recording as the capture ZIP the EFF wants (qmdl +
+// pcap + metadata); desktop/hvnt3r.js reports it with a {"t":"stingray-capture"} line. Once it is on
+// this computer, SIGINT > Stingray offers a one-tap hand-off to the EFF over Signal (the EFF's only
+// intake): Rune fills the note (date, place, device, version) and opens Signal; the user attaches the
+// ZIP and sends. Captures hold the user's location, so they go only to the EFF, never public.
 import type { Fix } from '../boards/drivelog';
 import { getCells } from '../cells/store';
+import { submitStingrayCapture } from '../platform';
 import { playCue } from '../sound';
 
 export type Severity = 'Low' | 'Medium' | 'High';
+/** The capture the device saved for an alert: the Rayhunter ZIP (qmdl + pcap + metadata) the EFF wants.
+ *  desktop/hvnt3r.js pulls it from the device on the alert and reports it with a {"t":"stingray-capture"}
+ *  line. ready once the ZIP is on this computer; submitted once it has been handed to Signal. */
+export type Capture = { ready: boolean; dir?: string; zip?: string; recording?: string; version?: string; error?: string; submitted?: boolean };
 export type Stingray = {
   key: string; at: number; device: string; deviceName: string; severity: Severity; msg: string;
   lat?: number; lon?: number; posFrom?: string;
   /** The cell the device last reported when the alert came in: "Verizon B2 EARFCN 1025 PCI 236". */
   cell?: string;
+  capture?: Capture;
   dismissed: boolean;
 };
 export type StingrayState = { alerts: Stingray[] };
@@ -63,6 +75,51 @@ export function addStingray(device: string, deviceName: string, j: any, fix: (Fi
   };
   publish([a, ...state.alerts].sort((x, y) => y.at - x.at).slice(0, MAX));
   if (fresh) playCue('alert');
+}
+
+/** A {"t":"stingray-capture"} line from desktop/hvnt3r.js: the capture ZIP the device saved for the
+ *  most recent alert with this reason (they share one recording, so one ZIP covers them all). */
+export function noteStingrayCapture(device: string, j: any) {
+  const msg = typeof j.msg === 'string' ? j.msg.slice(0, 500) : 'Suspicious base station';
+  const alerts = state.alerts.slice();
+  const i = alerts.findIndex((a) => a.device === device && a.msg === msg); // newest first: the one just raised
+  if (i < 0) return;
+  const cap: Capture = j.ok
+    ? { ready: true, dir: typeof j.dir === 'string' ? j.dir : undefined, zip: typeof j.zip === 'string' ? j.zip : 'capture.zip', recording: j.recording, version: j.version }
+    : { ready: false, recording: j.recording, version: j.version, error: typeof j.error === 'string' ? j.error : 'capture failed' };
+  if (alerts[i].capture?.submitted) return; // never overwrite a capture already handed off
+  alerts[i] = { ...alerts[i], capture: cap };
+  publish(alerts);
+}
+
+/** The note the EFF asks for alongside a capture (support-feedback-community.html): date, location,
+ *  device and model, Rayhunter version, and what the analyzer flagged. */
+export function stingraySubmissionNote(a: Stingray): string {
+  const d = new Date(a.at);
+  const loc = a.lat != null && a.lon != null ? `${a.lat.toFixed(5)}, ${a.lon.toFixed(5)}${a.posFrom ? ` (from ${a.posFrom})` : ''}` : 'not recorded';
+  return [
+    'Possible IMSI-catcher ("Stingray") capture from Rayhunter / Sigil-Hvnt3r.',
+    '',
+    `Capture date: ${d.toISOString()} (${d.toLocaleString()})`,
+    `Capture location: ${loc}`,
+    'Device: Orbic RC400L',
+    'Device model: Orbic RC400L (Qualcomm MDM9207 / mdm9607)',
+    `Rayhunter version: ${a.capture?.version || 'Sigil-Hvnt3r (Rayhunter fork)'}`,
+    `Alert severity: ${a.severity}`,
+    `What the analyzer flagged: ${a.msg}`,
+    `Serving cell at the time: ${a.cell || 'unknown'}`,
+    '',
+    'Attached: capture.zip (Rayhunter QMDL + PCAP + metadata).',
+  ].join('\n');
+}
+
+/** Hand a ready capture to Signal (platform-specific), then mark it submitted. */
+export async function submitStingray(key: string): Promise<{ ok: boolean; error?: string }> {
+  const a = state.alerts.find((x) => x.key === key);
+  if (!a?.capture?.ready) return { ok: false, error: 'no capture ready' };
+  const r = await submitStingrayCapture(a.capture.dir ?? '', stingraySubmissionNote(a));
+  if (r.ok) publish(state.alerts.map((x) => (x.key === key ? { ...x, capture: { ...x.capture!, submitted: true } } : x)));
+  return r;
 }
 
 export function dismissStingray(key: string) {
